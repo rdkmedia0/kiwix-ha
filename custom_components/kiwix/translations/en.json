@@ -2,12 +2,35 @@
   "config": {
     "step": {
       "user": {
-        "title": "Kiwix",
-        "description": "Set up the Kiwix offline library. Library sources are added in a later version."
+        "title": "Kiwix library",
+        "description": "Choose where your ZIM files live. This is optional and can be changed later.\n\n{storage_help}",
+        "data": { "sources": "Library sources" }
       }
     },
-    "abort": {
-      "already_configured": "Kiwix is already set up."
+    "abort": { "already_configured": "Kiwix is already set up." }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kiwix library",
+        "description": "{storage_help}",
+        "data": { "sources": "Library sources" }
+      }
+    }
+  },
+  "services": {
+    "lookup": {
+      "name": "Look up",
+      "description": "Search the offline library and return the opening of the best match.",
+      "fields": {
+        "query": { "name": "Query", "description": "What to look up." },
+        "book": { "name": "Book", "description": "Limit to one book (file name without .zim)." },
+        "sentences": { "name": "Sentences", "description": "How many opening sentences to return." }
+      }
+    },
+    "rescan": {
+      "name": "Rescan",
+      "description": "Re-read the library sources for new or removed ZIM files."
     }
   }
 }
