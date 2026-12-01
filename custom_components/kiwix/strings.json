@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kiwix",
+        "description": "Set up the Kiwix offline library. Library sources are added in a later version."
+      }
+    },
+    "abort": {
+      "already_configured": "Kiwix is already set up."
+    }
+  }
+}
