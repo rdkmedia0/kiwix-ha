@@ -139,7 +139,7 @@ After Phase 4: submit to HACS default repositories, write user docs, and add tes
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | No `libzim` wheel for HA's Python/musl/aarch64 (confirmed for 3.4–3.5, not for 3.7) | High: integration can't read ZIMs itself | Phase 0 spike; pin a version that has wheels; fall back to `KiwixServeBackend` + add-on |
-| ZIM files land in `/config` | Huge backups, failed backups | Default to `/media/kiwix` or `/share/kiwix`; warn if the path is under `/config` |
+| ZIM files land in `/config` | Huge backups, failed backups | Default to `/share/kiwix` (chosen: the Media page is built for audio/video/image and may not accept ZIM uploads (unverified), so `/media` has no clear advantage); warn if the path is under `/config` |
 | Disk fills during download | HA instability | Check free space before download; refuse if under file size + margin |
 | Top search hit is the wrong article | Wrong answer spoken | Return title with every answer; offer "did you mean" from the next hits |
 | Long articles overwhelm small models | Slow or truncated answers | Send opening + matched section only; cap tokens |

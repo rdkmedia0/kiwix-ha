@@ -19,8 +19,8 @@ from .const import CONF_SOURCES, DOMAIN
 from .storage import default_source, ensure_default_source, is_allowed, label, list_mounts
 
 SOURCES_HELP = (
-    "ZIM files are read from the folders you choose. The default folder is created for you; "
-    "upload files to it from the Media page. To use a USB disk or network share, add it in "
+    "ZIM files are read from the folders you choose. The default folder is created for you. "
+    "To use a USB disk or network share, add it in "
     "Settings > System > Storage first, then select it here. You can also type a path under "
     "/media or /share."
 )

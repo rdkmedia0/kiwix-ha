@@ -19,7 +19,7 @@ PAGES = {"Mercury": MERCURY, "Venus": "<p>Venus is the second planet from the Su
 
 @pytest.fixture
 def default_dir(tmp_path: Path):
-    """Stand-in for /media/kiwix: its parent exists, the folder itself does not yet."""
+    """Stand-in for /share/kiwix: its parent exists, the folder itself does not yet."""
     path = tmp_path / "kiwix"
     with patch("custom_components.kiwix.storage.DEFAULT_SOURCE", str(path)), patch(
         "custom_components.kiwix.config_flow.list_mounts", return_value=[]

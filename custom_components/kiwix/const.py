@@ -5,7 +5,7 @@ DOMAIN = "kiwix"
 CONF_SOURCES = "sources"
 
 # Created automatically and used when the user picks nothing else.
-DEFAULT_SOURCE = "/media/kiwix"
+DEFAULT_SOURCE = "/share/kiwix"
 
 # Roots HA mounts storage under. /config is deliberately never offered.
 MOUNT_ROOTS = ("/media", "/share")
