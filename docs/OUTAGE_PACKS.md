@@ -1,13 +1,23 @@
 # Outage packs: English content for a long network and services outage
 
+**Status: suggestions only.** These lists were put together by the project's maintainer (with an AI
+assistant) from titles and descriptions in the public Kiwix catalog. They are **not reviewed or
+endorsed** by Kiwix, any medical or emergency-services organisation, or the publishers of the books.
+Nobody is authorised to call them "the key" or "essential" data sets, and this project does not.
+Please check anything you rely on, and see the pictures note below.
+
 Candidate lists for the scenario "no internet, hospitals and shops are not available". Sizes are
 the file sizes in the Kiwix catalog on **2026-12-02** and change with each release. Names were chosen
 from the catalog's titles and descriptions; **the content has not been reviewed for quality or
 accuracy**, and several items are written for the US or UK. Medical material is reference only and
 is not a substitute for a clinician.
 
-How to read a name: `mini` keeps only the introduction of each article, `nopic` leaves out
-pictures, `maxi` is complete. Start with the smallest tier and add to it.
+How to read a name: `mini` keeps only the start of each article, `nopic` is the full text, and `maxi`
+is complete. **Pictures: only `maxi` has them.** `mini` and `nopic` contain no photographs or
+diagrams (checked in the WikiMed mini file: its tags say `_pictures:no` and it holds no photos), so an
+article's picture box appears blank. For medicine, where diagrams matter, the picture edition is
+`wikipedia_en_medicine_maxi` (about 1.9 GB, against 1.0 GB for `nopic` and 174 MB for `mini`).
+Start with the smallest tier and add to it.
 
 ## Tier 1: Core (1.3 GB)
 
