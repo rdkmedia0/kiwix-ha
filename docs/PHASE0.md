@@ -40,11 +40,20 @@ Environment: local Docker image `ha-test-2026:latest` (Debian trixie, glibc, Pyt
 
 **Provisional verdict: GO** for in-HA `libzim`, pinned to 4.x. Remaining risk is real hardware and real ZIM performance, not packaging.
 
+## 4b. Real ZIM test (done 2026-12-01)
+
+`kiwix.download`'s downloader fetched `wikipedia_en_top_mini_2026-09.zim` (297 MB, 705,584 entries) from the real Kiwix mirror inside the HA image in 30 s: redirect followed, SHA-256 verified, file moved into place. Search takes 20-300 ms.
+
+**Ranking finding.** Full-text search alone puts articles that merely mention the words above the article about the topic: "Mercury" gave *Mercury poisoning* and "Napoleon Bonaparte" gave *Bonapartism*. Fixed by ranking per book as exact title, then title suggestions, then full text (the real ZIMs redirect "Napoleon Bonaparte" to *Napoleon*, and suggestions find that). Spoken framing ("who was", "tell me about") is stripped, and Wikipedia hatnotes ("This article is about...") are skipped when taking the opening sentences.
+
+**Remaining limits of Tier 0 (no model), as the plan predicted:**
+- Ambiguous names stay ambiguous: "Mercury" returns *Mercury Seven* first and *Mercury (planet)* fifth. The `alternatives` list covers this.
+- Real questions are not topic lookups: "what is the capital of France" returns *Nancy, France* and "how do vaccines work" returns *Alternative medicine*. These need Tier 1 or 2.
+
 ## 5. Still to do
 
 - [ ] Real hardware: the owner's HAOS runs on an x86 server, so the amd64 test above is the relevant one. A Pi 5 run is optional. Confirm the server's architecture and RAM.
 - [ ] Declare `libzim>=4.1,<5` in the integration's `manifest.json` and confirm HA installs it at setup (HA's installer uses its own constraints).
-- [ ] Run against a real ZIM (`wikipedia_en_top_mini`) for search quality and speed.
 - [ ] No-code prototype: openzim-mcp (HTTP) + HA MCP client + Ollama. An `ollama/ollama` image (6.5 GB) exists locally, but no models were checked.
 - [ ] Written go/no-go.
 

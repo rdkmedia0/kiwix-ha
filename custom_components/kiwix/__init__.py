@@ -31,7 +31,7 @@ from .const import (
 )
 from .downloader import DownloadError, async_download, filename_from_url
 from .storage import default_source, ensure_default_source
-from .text import html_to_text, opening_sentences
+from .text import clean_query, html_to_text, opening_sentences
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ def _entry(hass: HomeAssistant) -> KiwixConfigEntry:
 async def _lookup(hass: HomeAssistant, call: ServiceCall) -> dict[str, Any]:
     """Search, open the best hit and return its opening sentences. Tier 0: no model."""
     backend = _entry(hass).runtime_data.backend
-    hits = await backend.async_search(call.data["query"], call.data.get("book"), limit=1 + MAX_ALTERNATIVES)
+    hits = await backend.async_search(clean_query(call.data["query"]), call.data.get("book"), limit=1 + MAX_ALTERNATIVES)
     for index, hit in enumerate(hits):
         article = await backend.async_get_article(hit.book, hit.path)
         if article is None:

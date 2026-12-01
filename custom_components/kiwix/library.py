@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import zip_longest
 from pathlib import Path
 
-from libzim.reader import Archive
+from libzim.reader import Archive, Entry
 from libzim.search import Query, Searcher
+from libzim.suggestion import SuggestionSearcher
 
 
 @dataclass(frozen=True)
@@ -79,18 +81,41 @@ class ZimLibrary:
         return list(self._books.values())
 
     def search(self, query: str, book: str | None = None, limit: int = 5) -> list[SearchHit]:
-        """Full-text search one book, or all books when `book` is None."""
+        """Best matches first. Ranking, per book: exact title, title suggestions, full text.
+
+        Full-text alone ranks long articles that merely mention the words above the
+        article about the topic (for "Napoleon Bonaparte" it returned "Bonapartism").
+        Several books are interleaved so each gets its best results shown first.
+        """
         ids = [book] if book else list(self._archives)
+        per_book = [self._search_book(i, query, limit) for i in ids if i in self._archives]
+        merged = [hit for tier in zip_longest(*per_book) for hit in tier if hit is not None]
+        return merged[:limit]
+
+    def _search_book(self, book_id: str, query: str, limit: int) -> list[SearchHit]:
+        archive = self._archives[book_id]
         hits: list[SearchHit] = []
-        for book_id in ids:
-            archive = self._archives.get(book_id)
-            if archive is None or not archive.has_fulltext_index:
+        seen: set[str] = set()
+
+        def add(entry: Entry) -> None:
+            if entry.is_redirect:
+                entry = entry.get_redirect_entry()
+            if entry.path not in seen and len(hits) < limit:
+                seen.add(entry.path)
+                hits.append(SearchHit(book_id, entry.path, entry.title))
+
+        for title in dict.fromkeys((query, query[:1].upper() + query[1:], query.title())):
+            try:
+                add(archive.get_entry_by_title(title))
+                break
+            except KeyError:
                 continue
-            result = Searcher(archive).search(Query().set_query(query))
-            for found in result.get_results(0, limit):  # libzim 4: SearchResult objects
-                entry = archive.get_entry_by_path(found.path)
-                hits.append(SearchHit(book_id, found.path, entry.title))
-        return hits[:limit] if book else hits
+        for path in SuggestionSearcher(archive).suggest(query).get_results(0, limit):
+            add(archive.get_entry_by_path(path))
+        if archive.has_fulltext_index:
+            for found in Searcher(archive).search(Query().set_query(query)).get_results(0, limit):
+                add(archive.get_entry_by_path(found.path))  # libzim 4: SearchResult objects
+        return hits
 
     def get_article(self, book: str, path: str) -> Article | None:
         archive = self._archives.get(book)

@@ -10,7 +10,7 @@ from libzim.writer import Creator, Hint, Item, StringProvider
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "custom_components" / "kiwix"))
 from library import ZimLibrary  # noqa: E402
-from text import html_to_text, opening_sentences  # noqa: E402
+from text import clean_query, html_to_text, opening_sentences  # noqa: E402
 
 
 class _Page(Item):
@@ -41,12 +41,15 @@ MERCURY = (
 )
 
 
-def _make_zim(folder: Path, name: str, pages: dict[str, str]) -> Path:
+def _make_zim(folder: Path, name: str, pages: dict[str, str], redirects: dict[str, str] | None = None) -> Path:
+    """Build a ZIM. `redirects` maps an alternative title to the target page path."""
     path = folder / f"{name}.zim"
     with Creator(str(path)).config_indexing(True, "eng") as c:
         c.set_mainpath(next(iter(pages)))
         for key, html in pages.items():
             c.add_item(_Page(key, key, html))
+        for title, target in (redirects or {}).items():
+            c.add_redirection(title.replace(" ", "_"), title, target, {Hint.FRONT_ARTICLE: True})
         for k, v in (("Title", f"{name} title"), ("Language", "eng"), ("Creator", "t"),
                      ("Publisher", "t"), ("Description", "d"), ("Name", name), ("Date", "2026-12-01")):
             c.add_metadata(k, v)
@@ -83,6 +86,61 @@ def test_html_to_text_strips_noise(library: ZimLibrary) -> None:
     text = html_to_text(article.html)
     assert "junk" not in text and "x{}" not in text and "<" not in text
     assert text.splitlines()[0] == "Mercury"
+
+
+@pytest.mark.parametrize(
+    ("spoken", "topic"),
+    [
+        ("who was Napoleon", "Napoleon"),
+        ("What is the Moon?", "Moon"),
+        ("what's photosynthesis", "photosynthesis"),
+        ("tell me about Paris", "Paris"),
+        ("look up Mercury", "Mercury"),
+        ("Please define entropy.", "entropy"),
+        ("Mercury", "Mercury"),
+        ("who", "who"),  # nothing left after stripping: keep the original
+        ("whatever", "whatever"),  # only whole words are stripped
+    ],
+)
+def test_clean_query(spoken: str, topic: str) -> None:
+    assert clean_query(spoken) == topic
+
+
+def test_title_match_outranks_articles_that_merely_mention_it(tmp_path: Path) -> None:
+    """Regression: full text alone put 'Bonapartism' above 'Napoleon' on the real mini ZIM."""
+    mentions = "<p>" + "Napoleon Bonaparte influenced this ideology. " * 40 + "</p>"
+    _make_zim(
+        tmp_path,
+        "history",
+        {
+            "Bonapartism": mentions,
+            "Napoleon": "<p>Napoleon Bonaparte was a French emperor.</p>",
+            "Napoleon_III": "<p>Napoleon III was his nephew.</p>",
+        },
+        redirects={"Napoleon Bonaparte": "Napoleon"},  # as in the real Wikipedia ZIMs
+    )
+    lib = ZimLibrary([str(tmp_path)])
+    lib.rescan()
+    titles = [h.title for h in lib.search("Napoleon Bonaparte", limit=3)]
+    assert titles[0] == "Napoleon"
+    assert "Bonapartism" in titles  # still offered as an alternative
+    assert len(titles) == len(set(titles))  # no duplicates across title and full-text matches
+
+
+def test_exact_title_is_case_insensitive_on_first_letter(tmp_path: Path) -> None:
+    _make_zim(tmp_path, "b", {"Moon": "<p>The Moon orbits the Earth every 27 days.</p>", "Full_moon": "<p>moon moon moon moon.</p>"})
+    lib = ZimLibrary([str(tmp_path)])
+    lib.rescan()
+    assert lib.search("moon")[0].title == "Moon"
+
+
+def test_opening_sentences_skip_hatnotes() -> None:
+    html = (
+        "<div><p>This article is about Earth's natural satellite. For other uses, see Moon (disambiguation).</p></div>"
+        "<div><p>Not to be confused with Mon or the Moan of the wind over water.</p></div>"
+        "<p>The Moon is Earth's only natural satellite. It orbits at an average distance of 384,400 km.</p>"
+    )
+    assert opening_sentences(html_to_text(html), 1) == "The Moon is Earth's only natural satellite."
 
 
 def test_opening_sentences(library: ZimLibrary) -> None:

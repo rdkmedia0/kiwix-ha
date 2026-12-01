@@ -10,6 +10,30 @@ _BLOCK = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "sec
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
 
+_QUESTION_PREFIX = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:look\s*up|tell\s+me\s+about|search\s+for|define|explain)\b"
+    r"|(?:who|what|where|when)(?:\s+(?:is|was|are|were)|'s)\b)\s*(?:(?:a|an|the)\s+)?",
+    re.IGNORECASE,
+)
+
+
+# Wikipedia "hatnotes" that sit above the first real paragraph and say nothing about the topic.
+_HATNOTE = re.compile(
+    r"^(?:This (?:article|page) is about|For other uses|Not to be confused with|Main article:"
+    r"|.{0,60} redirects here|For (?:the )?.{0,100}, see )",
+    re.IGNORECASE,
+)
+
+
+def clean_query(query: str) -> str:
+    """Drop spoken framing such as "who was" so the topic itself is searched.
+
+    Falls back to the original text if nothing would be left.
+    """
+    cleaned = _QUESTION_PREFIX.sub("", query).strip(" ?.!")
+    return cleaned or query.strip()
+
+
 class _Extractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -49,6 +73,6 @@ def opening_sentences(text: str, count: int = 3, min_paragraph_chars: int = 40) 
     Skips short leading lines such as the article title.
     """
     for paragraph in text.split("\n"):
-        if len(paragraph) >= min_paragraph_chars:
+        if len(paragraph) >= min_paragraph_chars and not _HATNOTE.match(paragraph):
             return " ".join(_SENTENCE.split(paragraph)[:count])
     return ""
