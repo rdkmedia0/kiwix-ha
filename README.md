@@ -24,6 +24,15 @@ Not yet: the "look up X" voice blueprint, update notifications, JavaScript-drive
 
 Requires Home Assistant 2026.8.0 or newer (placeholder, to be confirmed).
 
+## Unofficial, and about the content
+
+This is an independent community project. It is **not made by, affiliated with or endorsed by Kiwix**. "Kiwix" is the name of the offline reader and library it works with.
+
+- **No content is included or redistributed.** The integration downloads ZIM files you choose, directly from the Kiwix catalog and its mirrors, onto your own Home Assistant machine.
+- **Each ZIM has its own licence.** Wikipedia and Stack Exchange material is generally CC BY-SA, which requires credit and share-alike when you redistribute it; other books differ. The pages keep their original attribution. Check a book's licence before sharing it with anyone.
+- **Not professional advice.** Medical, legal and safety books (for example WikiMed) are reference material only. Do not rely on them, or on a voice assistant reading them, in an emergency.
+- Downloads use Kiwix's mirrors. Please download only what you need.
+
 ## Licence
 
 GPL-3.0, because it depends on python-libzim (GPL).
