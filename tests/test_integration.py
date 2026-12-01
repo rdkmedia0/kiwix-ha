@@ -14,36 +14,53 @@ from custom_components.kiwix.const import CONF_SOURCES, DOMAIN
 
 from .test_library import MERCURY, _make_zim
 
+PAGES = {"Mercury": MERCURY, "Venus": "<p>Venus is the second planet from the Sun.</p>"}
+
 
 @pytest.fixture
-def zim_dir(tmp_path: Path) -> Path:
-    _make_zim(tmp_path, "planets", {"Mercury": MERCURY, "Venus": "<p>Venus is the second planet from the Sun.</p>"})
-    return tmp_path
+def default_dir(tmp_path: Path):
+    """Stand-in for /media/kiwix: its parent exists, the folder itself does not yet."""
+    path = tmp_path / "kiwix"
+    with patch("custom_components.kiwix.storage.DEFAULT_SOURCE", str(path)), patch(
+        "custom_components.kiwix.config_flow.list_mounts", return_value=[]
+    ):
+        yield path
 
 
-async def test_flow_lists_mounts_and_creates_entry(hass: HomeAssistant, zim_dir: Path) -> None:
-    with patch("custom_components.kiwix.config_flow.list_mounts", return_value=[(str(zim_dir), 5_000_000_000)]):
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-        assert result["type"] is FlowResultType.FORM
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SOURCES: [str(zim_dir)]})
+async def test_flow_defaults_to_and_creates_default_folder(hass: HomeAssistant, default_dir: Path) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] is FlowResultType.FORM
+    assert default_dir.is_dir()  # created for the user, no manual step
+    schema_default = next(iter(result["data_schema"].schema)).default()
+    assert schema_default == [str(default_dir)]
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SOURCES: [str(default_dir)]})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"][CONF_SOURCES] == [str(zim_dir)]
+    assert result["options"][CONF_SOURCES] == [str(default_dir)]
 
 
-async def test_flow_works_with_no_storage(hass: HomeAssistant) -> None:
-    with patch("custom_components.kiwix.config_flow.list_mounts", return_value=[]):
-        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-        assert "No storage found" in result["description_placeholders"]["storage_help"]
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+async def test_flow_accepts_custom_path_under_media(hass: HomeAssistant, default_dir: Path) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_SOURCES: [str(default_dir), "/media/usb-disk/zim"]}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"][CONF_SOURCES] == []
+    assert "/media/usb-disk/zim" in result["options"][CONF_SOURCES]
 
 
-async def test_lookup_returns_opening_sentences(hass: HomeAssistant, zim_dir: Path) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(zim_dir)]})
+@pytest.mark.parametrize("bad", ["/config/zim", "/media/../config", "/etc", "relative/path"])
+async def test_flow_rejects_paths_outside_media_and_share(hass: HomeAssistant, default_dir: Path, bad: str) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SOURCES: [bad]})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_SOURCES: "invalid_path"}
+
+
+async def test_empty_sources_fall_back_to_default_and_lookup_works(hass: HomeAssistant, default_dir: Path) -> None:
+    default_dir.mkdir()
+    _make_zim(default_dir, "planets", PAGES)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: []})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
 
     result = await hass.services.async_call(
         DOMAIN, "lookup", {"query": "smallest planet", "sentences": 2}, blocking=True, return_response=True
@@ -54,17 +71,25 @@ async def test_lookup_returns_opening_sentences(hass: HomeAssistant, zim_dir: Pa
     assert "<" not in result["summary"]
 
 
-async def test_lookup_not_found(hass: HomeAssistant, zim_dir: Path) -> None:
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(zim_dir)]})
+async def test_setup_creates_missing_default_folder(hass: HomeAssistant, default_dir: Path) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(default_dir)]})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    result = await hass.services.async_call(
-        DOMAIN, "lookup", {"query": "zzzxqv"}, blocking=True, return_response=True
-    )
+    assert default_dir.is_dir()
+
+
+async def test_lookup_not_found(hass: HomeAssistant, default_dir: Path) -> None:
+    default_dir.mkdir()
+    _make_zim(default_dir, "planets", PAGES)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(default_dir)]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    result = await hass.services.async_call(DOMAIN, "lookup", {"query": "zzzxqv"}, blocking=True, return_response=True)
     assert result["found"] is False
 
 
-async def test_lookup_with_missing_source_does_not_fail_setup(hass: HomeAssistant) -> None:
+async def test_missing_non_default_source_does_not_fail_setup_or_get_created(hass: HomeAssistant, default_dir: Path) -> None:
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: ["/media/unplugged"]})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
+    assert not Path("/media/unplugged").exists()

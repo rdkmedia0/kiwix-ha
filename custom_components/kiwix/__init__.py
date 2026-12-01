@@ -20,6 +20,7 @@ from .const import (
     SERVICE_LOOKUP,
     SERVICE_RESCAN,
 )
+from .storage import default_source, ensure_default_source
 from .text import html_to_text, opening_sentences
 
 _LOGGER = logging.getLogger(__name__)
@@ -82,7 +83,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: KiwixConfigEntry) -> bool:
     """Open the library sources and keep the backend on the entry."""
-    backend = LibzimBackend(hass, entry.options.get(CONF_SOURCES, []))
+    sources = entry.options.get(CONF_SOURCES) or [default_source()]
+    if default_source() in sources:
+        await hass.async_add_executor_job(ensure_default_source)
+    backend = LibzimBackend(hass, sources)
     books = await backend.async_rescan()
     _LOGGER.info("Kiwix loaded with %d book(s)", len(books))
     entry.runtime_data = backend

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import posixpath
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -15,33 +16,52 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import CONF_SOURCES, DOMAIN
-from .storage import label, list_mounts
+from .storage import default_source, ensure_default_source, is_allowed, label, list_mounts
 
-STORAGE_HELP = (
-    "No storage found under /media or /share. Add a USB disk or network share in "
-    "Settings > System > Storage, then reopen this dialog. You can also continue "
-    "without a library and add sources later."
+SOURCES_HELP = (
+    "ZIM files are read from the folders you choose. The default folder is created for you; "
+    "upload files to it from the Media page. To use a USB disk or network share, add it in "
+    "Settings > System > Storage first, then select it here. You can also type a path under "
+    "/media or /share."
 )
 
 
-async def _sources_schema(hass, current: list[str]) -> tuple[vol.Schema, bool]:
+async def _sources_schema(hass: HomeAssistant, current: list[str]) -> vol.Schema:
+    await hass.async_add_executor_job(ensure_default_source)
     mounts = await hass.async_add_executor_job(list_mounts)
-    options = [SelectOptionDict(value=p, label=label(p, f)) for p, f in mounts]
-    known = {o["value"] for o in options}
-    # Keep already-chosen sources visible even if currently unmounted.
-    options += [SelectOptionDict(value=p, label=f"{p} (not available)") for p in current if p not in known]
-    schema = vol.Schema(
+    default = default_source()
+    options = [SelectOptionDict(value=default, label=f"{default} (default)")]
+    known = {default}
+    for path, free in mounts:
+        if path not in known:
+            options.append(SelectOptionDict(value=path, label=label(path, free)))
+            known.add(path)
+    for path in current:  # keep chosen sources visible even if currently unmounted
+        if path not in known:
+            options.append(SelectOptionDict(value=path, label=f"{path} (not available)"))
+            known.add(path)
+    return vol.Schema(
         {
-            vol.Optional(CONF_SOURCES, default=current): SelectSelector(
-                SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
+            vol.Required(CONF_SOURCES, default=current or [default]): SelectSelector(
+                SelectSelectorConfig(
+                    options=options, multiple=True, custom_value=True, mode=SelectSelectorMode.DROPDOWN
+                )
             )
         }
     )
-    return schema, bool(mounts)
+
+
+def _validate(sources: list[str]) -> tuple[list[str], dict[str, str]]:
+    cleaned = [posixpath.normpath(s.strip()) for s in sources if s.strip()]
+    if not cleaned:
+        return [], {CONF_SOURCES: "no_sources"}
+    if not all(is_allowed(s) for s in cleaned):
+        return [], {CONF_SOURCES: "invalid_path"}
+    return list(dict.fromkeys(cleaned)), {}
 
 
 class KiwixConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Set up Kiwix with zero or more library sources."""
+    """Set up Kiwix, with a default library folder that can be changed."""
 
     VERSION = 1
 
@@ -53,13 +73,16 @@ class KiwixConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="Kiwix", data={}, options={CONF_SOURCES: user_input.get(CONF_SOURCES, [])})
-        schema, has_mounts = await _sources_schema(self.hass, [])
+            sources, errors = _validate(user_input[CONF_SOURCES])
+            if not errors:
+                return self.async_create_entry(title="Kiwix", data={}, options={CONF_SOURCES: sources})
         return self.async_show_form(
             step_id="user",
-            data_schema=schema,
-            description_placeholders={"storage_help": "" if has_mounts else STORAGE_HELP},
+            data_schema=await _sources_schema(self.hass, (user_input or {}).get(CONF_SOURCES, [])),
+            errors=errors,
+            description_placeholders={"sources_help": SOURCES_HELP},
         )
 
 
@@ -67,11 +90,15 @@ class KiwixOptionsFlow(OptionsFlow):
     """Change library sources after setup."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data={CONF_SOURCES: user_input.get(CONF_SOURCES, [])})
-        schema, has_mounts = await _sources_schema(self.hass, self.config_entry.options.get(CONF_SOURCES, []))
+            sources, errors = _validate(user_input[CONF_SOURCES])
+            if not errors:
+                return self.async_create_entry(data={CONF_SOURCES: sources})
+        current = (user_input or self.config_entry.options).get(CONF_SOURCES, [])
         return self.async_show_form(
             step_id="init",
-            data_schema=schema,
-            description_placeholders={"storage_help": "" if has_mounts else STORAGE_HELP},
+            data_schema=await _sources_schema(self.hass, current),
+            errors=errors,
+            description_placeholders={"sources_help": SOURCES_HELP},
         )

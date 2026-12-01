@@ -3,9 +3,13 @@
     "step": {
       "user": {
         "title": "Kiwix library",
-        "description": "Choose where your ZIM files live. This is optional and can be changed later.\n\n{storage_help}",
-        "data": { "sources": "Library sources" }
+        "description": "{sources_help}",
+        "data": { "sources": "Library folders" }
       }
+    },
+    "error": {
+      "no_sources": "Choose at least one folder.",
+      "invalid_path": "Folders must be under /media or /share."
     },
     "abort": { "already_configured": "Kiwix is already set up." }
   },
@@ -13,9 +17,13 @@
     "step": {
       "init": {
         "title": "Kiwix library",
-        "description": "{storage_help}",
-        "data": { "sources": "Library sources" }
+        "description": "{sources_help}",
+        "data": { "sources": "Library folders" }
       }
+    },
+    "error": {
+      "no_sources": "Choose at least one folder.",
+      "invalid_path": "Folders must be under /media or /share."
     }
   },
   "services": {
@@ -30,7 +38,7 @@
     },
     "rescan": {
       "name": "Rescan",
-      "description": "Re-read the library sources for new or removed ZIM files."
+      "description": "Re-read the library folders for new or removed ZIM files."
     }
   }
 }
