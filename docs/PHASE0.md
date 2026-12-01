@@ -1,4 +1,4 @@
-# Phase 0 – Spike notes
+﻿# Phase 0 â€“ Spike notes
 
 Started 2026-12-01. Go/no-go is **not final**: libzim works on glibc/amd64 and wheels exist for musl on both architectures, but nothing has run on HA's real Alpine image or on aarch64.
 
@@ -31,7 +31,7 @@ Environment: local Docker image `ha-test-2026:latest` (Debian trixie, glibc, Pyt
 - suggestion search for "Mer" returned `Mercury`;
 - read `Mercury` by path and got the HTML.
 
-**API change in 4.x:** the 3.x camelCase names are gone. `getResults` is now `get_results` and `getEstimatedMatches` is now `get_estimated_matches`. Write code against 4.x names only.
+**API change in 4.x:** the 3.x camelCase names are gone. `getResults` is now `get_results` and `getEstimatedMatches` is now `get_estimated_matches`. Write code against 4.x names only. Search `get_results()` also yields `SearchResult` objects (use `.path`), not path strings.
 
 ## 4. Test on HA's real image (done 2026-12-01)
 
@@ -47,3 +47,4 @@ Environment: local Docker image `ha-test-2026:latest` (Debian trixie, glibc, Pyt
 - [ ] Run against a real ZIM (`wikipedia_en_top_mini`) for search quality and speed.
 - [ ] No-code prototype: openzim-mcp (HTTP) + HA MCP client + Ollama. An `ollama/ollama` image (6.5 GB) exists locally, but no models were checked.
 - [ ] Written go/no-go.
+

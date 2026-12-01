@@ -1,4 +1,4 @@
-# Kiwix for Home Assistant
+﻿# Kiwix for Home Assistant
 
 Offline reference library for Home Assistant: a HACS integration that reads Kiwix ZIM archives, shows them in an HA panel and lets HA's assistant look up and summarise content during an internet outage, plus an optional add-on bundling kiwix-serve and a small local model.
 
@@ -9,10 +9,10 @@ Offline reference library for Home Assistant: a HACS integration that reads Kiwi
 
 ## Status (as of 2026-12-01)
 
-- Research and design are done. **No code exists yet.**
+- Research and design are done. **Phase 1 in progress:** v0.0.1 skeleton installs via HACS on the owner's HAOS (confirmed). `library.py` (blocking libzim reader) and `text.py` (HTML to plain text, opening sentences) are written and tested (`tests/`, run in `python:3.14-alpine` on amd64 and arm64). Still to do: async backend wrapper, config flow with sources, `kiwix.lookup`, blueprint.
 - This folder is **not a git repository yet**. Ask the user before running `git init` or creating a remote.
 - **Next step: Phase 0** (see the plan's Build phases):
-    1. Check that the `libzim` Python package installs and works inside the HA core container on `amd64` and `aarch64` (HA OS on a Pi 5): open a ZIM, search it, read an entry. Wheels for musllinux aarch64 are confirmed for libzim 3.4–3.5 but not for 3.7.
+    1. Check that the `libzim` Python package installs and works inside the HA core container on `amd64` and `aarch64` (HA OS on a Pi 5): open a ZIM, search it, read an entry. Wheels for musllinux aarch64 are confirmed for libzim 3.4â€“3.5 but not for 3.7.
     2. Prototype with no code: openzim-mcp in HTTP mode + HA's MCP client integration + Ollama with a small model, to judge answer quality.
     - Progress is in [docs/PHASE0.md](docs/PHASE0.md): HA 2026.8 runs Python 3.14, so use libzim 4.x (3.7 has no cp314 wheels); musllinux wheels exist for both architectures; create/search/read works on glibc amd64; create/search/read also passes on the official HA 2026.11.3 Alpine image (amd64) and on emulated arm64 Alpine, so the provisional verdict is GO for in-HA libzim; real Pi 5, a real ZIM and the Ollama prototype remain. libzim 4 uses snake_case (`get_results`).
     3. Write up a go/no-go on running `libzim` inside HA. If it's a no-go, the add-on's kiwix-serve becomes the required backend.
@@ -26,7 +26,7 @@ Offline reference library for Home Assistant: a HACS integration that reads Kiwi
 
 - **A HACS integration is the product.** The add-on is optional and only adds kiwix-serve (full reader) and llama.cpp's `llama-server` (local model). Everything must work without the add-on.
 - **No model runs inside HA's Python process.** Models run in the add-on (or a user's own Ollama/llama.cpp server).
-- **Three answer tiers with automatic fallback:** Tier 0 = HA's default assistant speaks the article's opening sentences (no model); Tier 1 = a 1–2B model summarises text the integration retrieved; Tier 2 = a 4B tool-calling model used by an HA AI assistant via `kiwix__*` tools.
+- **Three answer tiers with automatic fallback:** Tier 0 = HA's default assistant speaks the article's opening sentences (no model); Tier 1 = a 1â€“2B model summarises text the integration retrieved; Tier 2 = a 4B tool-calling model used by an HA AI assistant via `kiwix__*` tools.
 - **Never depend on cloud AI.** The whole point is working during an outage.
 - **Library sources are optional and can be several**, picked from auto-listed mounts under `/media` and `/share`; remote kiwix-serve URLs are allowed too. `/config` is never offered. Setup shows a note on adding USB or network storage in HA when nothing suitable is mounted.
 - **Reader** is served through an HA `HomeAssistantView` at `/api/kiwix/...`, not through ingress (Kiwix's absolute paths break there).
@@ -34,8 +34,8 @@ Offline reference library for Home Assistant: a HACS integration that reads Kiwi
 ## Rules for the code
 
 - `libzim` calls block: always run them via `hass.async_add_executor_job`.
-- HA LLM API: tool names start with `kiwix__`, tools set `integration`, and `async_call` returns `llm.ToolResult` (deprecation deadlines 2027.3–2027.11).
-- Send models only the opening section plus the matched section of an article (roughly 500–1,500 tokens), never a whole article.
+- HA LLM API: tool names start with `kiwix__`, tools set `integration`, and `async_call` returns `llm.ToolResult` (deprecation deadlines 2027.3â€“2027.11).
+- Send models only the opening section plus the matched section of an article (roughly 500â€“1,500 tokens), never a whole article.
 - Strip HTML to plain text before anything reaches an assistant or voice reply.
 - python-libzim is GPL, so the integration must use a GPL-compatible licence.
 - Tests: pytest-homeassistant-custom-component.
@@ -50,3 +50,4 @@ Offline reference library for Home Assistant: a HACS integration that reads Kiwi
 ## Environment
 
 - Development machine is Windows 11; shells available are PowerShell and Git Bash.
+
