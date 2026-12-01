@@ -1,4 +1,4 @@
-﻿# Phase 0 â€“ Spike notes
+# Phase 0 – Spike notes
 
 Started 2026-12-01. Go/no-go is **not final**: libzim works on glibc/amd64 and wheels exist for musl on both architectures, but nothing has run on HA's real Alpine image or on aarch64.
 
