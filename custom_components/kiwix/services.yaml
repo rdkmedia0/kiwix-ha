@@ -18,3 +18,34 @@ lookup:
           max: 10
           mode: box
 rescan:
+search_catalog:
+  fields:
+    query:
+      required: true
+      example: wikipedia
+      selector:
+        text:
+    language:
+      required: false
+      example: eng
+      selector:
+        text:
+    count:
+      required: false
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box
+download:
+  fields:
+    url:
+      required: true
+      example: https://download.kiwix.org/zim/wikipedia/wikipedia_en_top_mini_2026-09.zim
+      selector:
+        text:
+    folder:
+      required: false
+      selector:
+        text:

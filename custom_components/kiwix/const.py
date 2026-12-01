@@ -12,6 +12,11 @@ MOUNT_ROOTS = ("/media", "/share")
 
 SERVICE_LOOKUP = "lookup"
 SERVICE_RESCAN = "rescan"
+SERVICE_DOWNLOAD = "download"
+SERVICE_SEARCH_CATALOG = "search_catalog"
+
+EVENT_DOWNLOAD_PROGRESS = "kiwix_download_progress"
+EVENT_DOWNLOAD_FINISHED = "kiwix_download_finished"
 
 DEFAULT_SENTENCES = 3
 MAX_ALTERNATIVES = 4

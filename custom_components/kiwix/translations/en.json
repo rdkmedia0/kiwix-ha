@@ -36,6 +36,23 @@
         "sentences": { "name": "Sentences", "description": "How many opening sentences to return." }
       }
     },
+    "search_catalog": {
+      "name": "Search catalog",
+      "description": "Search the online Kiwix catalog and return download links.",
+      "fields": {
+        "query": { "name": "Query", "description": "Words to search for, for example wikipedia." },
+        "language": { "name": "Language", "description": "Three-letter language code, for example eng." },
+        "count": { "name": "Count", "description": "Maximum number of results." }
+      }
+    },
+    "download": {
+      "name": "Download",
+      "description": "Download a ZIM file into a library folder in the background. Safe to run again to resume.",
+      "fields": {
+        "url": { "name": "URL", "description": "https link to a .zim file, from Search catalog." },
+        "folder": { "name": "Folder", "description": "Library folder to save into. Defaults to the first one." }
+      }
+    },
     "rescan": {
       "name": "Rescan",
       "description": "Re-read the library folders for new or removed ZIM files."
