@@ -20,6 +20,7 @@ const ICON = {
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
   search: "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
+  fwd: "M4,11V13H16L10.5,18.5L11.92,19.92L19.84,12L11.92,4.08L10.5,5.5L16,11H4Z",
   home: "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z",
   check: "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,16.5L6.5,12L7.91,10.59L11,13.67L16.59,8.09L18,9.5L11,16.5Z",
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
@@ -188,17 +189,27 @@ const STYLE = `
 
   .reader { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .rbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card-background-color); border-bottom: 1px solid var(--divider-color); }
-  .rbar .title { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 500; flex: 0 1 auto; max-width: 34%; }
-  .rbar .title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rbar .iconbtn { color: var(--secondary-text-color); }
-  .rbar .iconbtn:hover { color: var(--primary-text-color); }
-  .rbar .searchbox { max-width: 520px; margin-left: auto; }
+  .rbar { gap: 4px; }
+  .rbar .iconbtn { color: var(--primary-text-color); flex: none; }
+  .rbar .iconbtn:hover:not(:disabled) { background: var(--secondary-background-color); color: var(--primary-color); }
+  .rbar .iconbtn:disabled { color: var(--disabled-text-color, #aaa); opacity: .55; cursor: default; }
+  .crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 auto; margin: 0 8px; font-size: 14px; }
+  .crumbs .sep { color: var(--secondary-text-color); padding: 0 2px; flex: none; }
+  .crumbs .crumb { background: none; border: 0; font: inherit; color: var(--secondary-text-color); cursor: pointer; padding: 5px 8px; border-radius: 8px; flex: none; }
+  .crumbs .crumb:hover { background: var(--secondary-background-color); color: var(--primary-color); }
+  .crumbs .crumb.book { display: inline-flex; align-items: center; gap: 8px; color: var(--primary-text-color); font-weight: 500; min-width: 0; flex: 0 1 auto; }
+  .crumbs .crumb.book span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumbs .cur { color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding: 0 6px; }
+  .rbar .searchbox { flex: 0 1 340px; margin-left: auto; }
+  .hit.sel { background: var(--secondary-background-color); }
+  .cont { display: block; margin-top: 8px; font-size: 13px; color: var(--primary-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .cont:hover { text-decoration: underline; }
   .drop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 6; background: var(--card-background-color); border: 1px solid var(--divider-color);
           border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); padding: 6px; max-height: 60vh; overflow: auto; }
   iframe.page-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
   @media (max-width: 640px) {
-    .rbar .title span { display: none; }
-    .rbar .title { max-width: none; }
+    .crumbs .cur, .crumbs .sep, .crumbs #crumb-books, .crumbs .crumb.book span { display: none; }
+    .rbar .searchbox { flex: 1 1 120px; }
     .item { flex-wrap: wrap; }
     .item .act { min-width: 0; margin-left: 62px; text-align: left; }
   }
@@ -479,6 +490,17 @@ class KiwixPanel extends HTMLElement {
         clearTimeout(this._debounce);
         this._debounce = setTimeout(() => this._shelfSearch(input.value.trim()), 250);
       });
+      input.addEventListener("keydown", async (e) => {   // Enter opens the best match straight away
+        if (e.key !== "Enter" || !input.value.trim()) return;
+        e.preventDefault();
+        clearTimeout(this._debounce);
+        const hits = await this._shelfSearch(input.value.trim());
+        const h = hits?.[0];
+        if (h) this._openBook(this._lib.books.find((x) => x.id === h.book), h.path);
+      });
+      this._view().addEventListener("keydown", (e) => {
+        if (e.key === "/" && e.target !== input && !["INPUT", "TEXTAREA"].includes(e.target.tagName)) { e.preventDefault(); input.focus(); }
+      });
       this._shell = true;
     }
     const el = this._view().querySelector("#shelf");
@@ -514,24 +536,39 @@ class KiwixPanel extends HTMLElement {
     const meta = (b) => `<span class="badge plain">${esc((b.language || "?").toUpperCase())}</span>
       <span class="badge plain">${counts(b)}</span><span class="badge plain">${fmtBytes(b.size_bytes)}</span>`;
     const open = (i) => this._openBook(books[i]);
-    if (mode === "flow") { this._renderFlow(el, books, meta, open); return; }
+    // "Continue: <page>" jumps straight back to where you stopped reading in that book.
+    const cont = (b) => {
+      const last = this._continueFor(b);
+      return last ? `<span class="cont" data-continue="${esc(b.id)}" role="link" tabindex="0" title="${esc(last.title)}">Continue: ${esc(last.title)}</span>` : "";
+    };
+    const wireContinue = (root) => root.querySelectorAll("[data-continue]").forEach((c) => {
+      const go = (e) => {
+        e.stopPropagation();
+        const b = books.find((x) => x.id === c.dataset.continue);
+        if (b) this._openBook(b, this._lastRead()[b.id].path);
+      };
+      c.addEventListener("click", go);
+      c.addEventListener("keydown", (e) => { if (e.key === "Enter") go(e); });
+    });
+    if (mode === "flow") { this._renderFlow(el, books, meta, open, cont, wireContinue); return; }
     if (mode === "list") {
       el.innerHTML = `<div class="section-title">Your books</div><div class="card" style="padding:6px 14px">${books.map((b, i) => `
         <button class="hit" data-book="${i}" style="padding:12px 4px">${bookIcon(b, 44)}<div class="grow" style="min-width:0;flex:1">
           <div class="t" style="white-space:normal;font-weight:500">${esc(b.title)}</div>
-          ${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}</div><div class="m" style="display:flex;gap:6px">${meta(b)}</div></button>`).join("")}</div>`;
+          ${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}${cont(b)}</div><div class="m" style="display:flex;gap:6px">${meta(b)}</div></button>`).join("")}</div>`;
     } else {
       el.innerHTML = `<div class="section-title">Your books</div><div class="grid">${books.map((b, i) => `
         <button class="book" data-book="${i}">${bookIcon(b, 56)}<div class="body">
           <div class="t">${esc(b.title)}</div>
           ${b.description ? `<div class="d">${esc(b.description)}</div>` : ""}
-          <div class="m">${meta(b)}</div></div></button>`).join("")}</div>`;
+          <div class="m">${meta(b)}</div>${cont(b)}</div></button>`).join("")}</div>`;
     }
     el.querySelectorAll("[data-book]").forEach((b) => b.addEventListener("click", () => open(b.dataset.book)));
+    wireContinue(el);
   }
 
   /** Cover flow: a 3D carousel. Paddles, arrow keys, wheel and clicking a side cover all move it. */
-  _renderFlow(el, books, meta, open) {
+  _renderFlow(el, books, meta, open, cont, wireContinue) {
     this._flow = Math.min(this._flow ?? 0, books.length - 1);
     const cover = (b, i) => {
       let h = 0;
@@ -561,8 +598,9 @@ class KiwixPanel extends HTMLElement {
       const b = books[this._flow];
       caption.innerHTML = `<div class="ct">${esc(b.title)}</div>${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}
         <div class="m" style="display:flex;gap:6px;justify-content:center;margin:10px 0 14px;flex-wrap:wrap">${meta(b)}</div>
-        <button class="btn" id="open">Open</button><div class="sub" style="margin-top:10px">${this._flow + 1} of ${n}</div>`;
+        <button class="btn" id="open">Open</button>${cont(b)}<div class="sub" style="margin-top:10px">${this._flow + 1} of ${n}</div>`;
       caption.querySelector("#open").addEventListener("click", () => open(this._flow));
+      wireContinue(caption);
       el.querySelector(".paddle.l").disabled = this._flow === 0;
       el.querySelector(".paddle.r").disabled = this._flow === n - 1;
     };
@@ -587,68 +625,211 @@ class KiwixPanel extends HTMLElement {
 
   async _shelfSearch(q) {
     const seq = ++this._seq;
-    if (!q) { this._shelfHits = null; this._renderShelf(); return; }
+    if (!q) { this._shelfHits = null; this._renderShelf(); return null; }
     try {
       const res = await this._ws({ type: "kiwix/search", query: q, limit: 20 });
-      if (seq !== this._seq) return; // a newer search is running
+      if (seq !== this._seq) return null; // a newer search is running
       this._shelfHits = res.hits;
-    } catch (err) { this._toast(err.message, true); return; }
+    } catch (err) { this._toast(err.message, true); return null; }
     this._renderShelf();
+    return this._shelfHits;
   }
 
-  /* ---------- Read: a book, shown as the book intends ---------- */
+  /* ---------- Read: a book, shown as the book intends ----------
+   * Navigation follows browser conventions:
+   *   Back / Forward  step through the pages you have read (our own history, kept when you switch tabs)
+   *   Home            returns to the start: the shelf of books
+   *   Books > Book    the book name opens the book's front page
+   * Pages are remembered as book-relative paths, not URLs, because the token in a URL expires. */
+  _lastRead() {
+    try { return JSON.parse(localStorage.getItem("kiwix.last") || "{}"); } catch { return {}; }
+  }
+
+  _saveLast(bookId, entry) {
+    try {
+      const all = this._lastRead();
+      all[bookId] = entry;
+      localStorage.setItem("kiwix.last", JSON.stringify(all));
+    } catch { /* storage may be blocked */ }
+  }
+
+  /** "Continue: <page>" for a book, if it was read before and the page is a real article. */
+  _continueFor(book) {
+    const last = this._lastRead()[book.id];
+    return last && last.path && last.path !== book.main_path ? last : null;
+  }
+
+  _pageUrl(bookId, path) {
+    const base = this._session.base;
+    return path ? entryUrl(base, bookId, path) : `${base}/${encodeURIComponent(bookId)}/`;
+  }
+
+  /** The book-relative path of a reader URL, or null if the URL belongs to another book. */
+  _relPath(pathname, bookId) {
+    const m = /^\/api\/kiwix\/r\/[^/]+\/([^/]+)\/(.*)$/.exec(pathname);
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]) === bookId ? decodeURIComponent(m[2]) : null; } catch { return null; }
+  }
+
   async _openBook(book, path = "") {
     try {
-      const base = await this._ensureSession();
-      this._reader = { book, url: path ? entryUrl(base, book.id, path) : `${base}/${encodeURIComponent(book.id)}/` };
+      await this._ensureSession();
     } catch (err) { this._toast(err.message, true); return; }
+    this._reader = { book, hist: [], idx: -1, start: path, pending: false, frame: null };
     this._render();
   }
 
+  _home() {
+    this._reader = null;
+    this._shelfHits = null;
+    this._render();
+  }
+
+  async _goto(path) {
+    const r = this._reader;
+    if (!r?.frame) return;
+    await this._ensureSession();
+    r.frame.contentWindow.location.href = this._pageUrl(r.book.id, path);
+  }
+
+  async _step(delta) {
+    const r = this._reader;
+    const to = r ? r.idx + delta : -1;
+    if (!r?.frame || to < 0 || to >= r.hist.length) return;
+    r.idx = to;
+    r.pending = true; // the load event for this move must not be recorded as a new page
+    await this._ensureSession();
+    r.frame.contentWindow.location.replace(this._pageUrl(r.book.id, r.hist[to].path));
+    this._updateBar();
+  }
+
+  _onFrameLoad(frame) {
+    const r = this._reader;
+    if (!r || r.frame !== frame) return;
+    let rel, doc;
+    try {
+      rel = this._relPath(frame.contentWindow.location.pathname, r.book.id);
+      doc = frame.contentDocument;
+    } catch { return; } // a page outside our origin: nothing to record
+    if (rel == null) return;
+    const title = (doc?.title || "").trim() || rel.replace(/_/g, " ");
+    if (doc) {
+      doc.addEventListener("keydown", (e) => this._onKey(e));
+    }
+    if (r.pending) {
+      r.pending = false;
+      if (r.hist[r.idx]) r.hist[r.idx].title = title;
+    } else if (r.hist[r.idx]?.path === rel) {
+      r.hist[r.idx].title = title;
+    } else {
+      r.hist.splice(r.idx + 1);
+      r.hist.push({ path: rel, title });
+      r.idx = r.hist.length - 1;
+    }
+    if (title !== "Not in this book") this._saveLast(r.book.id, { path: rel, title });
+    this._updateBar();
+  }
+
+  _updateBar() {
+    const r = this._reader, v = this._view();
+    if (!r || !v) return;
+    const set = (sel, fn) => { const el = v.querySelector(sel); if (el) fn(el); };
+    set("#back", (el) => { el.disabled = r.idx <= 0; });
+    set("#fwd", (el) => { el.disabled = r.idx >= r.hist.length - 1; });
+    const cur = r.hist[r.idx];
+    const isFront = !cur || cur.path === r.book.main_path;
+    set("#cur", (el) => { el.textContent = isFront ? "" : cur.title; el.hidden = isFront; });
+    set("#sep2", (el) => { el.hidden = isFront; });
+  }
+
+  _onKey(e) {
+    if (!this._reader) return;
+    const typing = ["INPUT", "TEXTAREA"].includes((e.composedPath?.()[0] || e.target).tagName);
+    if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); this._step(-1); }
+    else if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); this._step(1); }
+    else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this._view().querySelector("#rq")?.focus(); }
+  }
+
   _renderReader() {
-    const { book, url } = this._reader;
+    const r = this._reader;
+    const book = r.book;
     this._view().innerHTML = `
       <div class="rbar">
-        <button class="iconbtn" id="back" title="All books" aria-label="Back to all books">${icon("back")}</button>
-        <div class="title">${bookIcon(book, 28)}<span>${esc(book.title)}</span></div>
-        <button class="iconbtn" id="home" title="Book home" aria-label="Book home page">${icon("home")}</button>
-        <div class="searchbox">${icon("search")}<input id="rq" placeholder="Search ${esc(book.title)}" aria-label="Search this book" autocomplete="off">
+        <button class="iconbtn" id="back" title="Back (Alt+←)" aria-label="Back to the previous page" disabled>${icon("back")}</button>
+        <button class="iconbtn" id="fwd" title="Forward (Alt+→)" aria-label="Forward to the next page" disabled>${icon("fwd")}</button>
+        <button class="iconbtn" id="home" title="Home: all books" aria-label="Home, all books">${icon("home")}</button>
+        <nav class="crumbs" aria-label="Where you are">
+          <button class="crumb" id="crumb-books">Books</button><span class="sep">›</span>
+          <button class="crumb book" id="crumb-book" title="Open the front page of ${esc(book.title)}">${bookIcon(book, 22)}<span>${esc(book.title)}</span></button>
+          <span class="sep" id="sep2" hidden>›</span><span class="cur" id="cur" hidden></span>
+        </nav>
+        <div class="searchbox">${icon("search")}<input id="rq" placeholder="Search this book  ( / )" aria-label="Search this book" autocomplete="off">
           <div class="drop" id="drop" hidden></div></div>
       </div>
-      <iframe class="page-frame" title="${esc(book.title)}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="${esc(url)}"></iframe>`;
+      <iframe class="page-frame" title="${esc(book.title)}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>`;
     const $ = (s) => this._view().querySelector(s);
-    $("#back").addEventListener("click", () => { this._reader = null; this._shelfHits = null; this._render(); });
-    $("#home").addEventListener("click", async () => {
-      $("iframe").src = `${await this._ensureSession()}/${encodeURIComponent(book.id)}/`;
+    const frame = $("iframe");
+    r.frame = frame;
+    frame.addEventListener("load", () => this._onFrameLoad(frame));
+    const current = r.hist[r.idx];
+    r.pending = false;
+    this._ensureSession().then(() => {
+      // Returning from another tab: reopen the page we were on (the stack is kept).
+      frame.src = this._pageUrl(book.id, current ? current.path : r.start);
+      if (current) r.pending = true;
     });
+    this._updateBar();
+
+    $("#back").addEventListener("click", () => this._step(-1));
+    $("#fwd").addEventListener("click", () => this._step(1));
+    $("#home").addEventListener("click", () => this._home());
+    $("#crumb-books").addEventListener("click", () => this._home());
+    $("#crumb-book").addEventListener("click", () => this._goto(""));
+
     const input = $("#rq"), drop = $("#drop");
-    const close = () => { drop.hidden = true; drop.innerHTML = ""; };
+    let hits = [], sel = 0;
+    const close = () => { drop.hidden = true; drop.innerHTML = ""; hits = []; };
+    const mark = () => drop.querySelectorAll("[data-i]").forEach((b, i) => b.classList.toggle("sel", i === sel));
+    const choose = (i) => { const h = hits[i]; if (!h) return; input.value = ""; close(); this._goto(h.path); };
+    const search = async (q) => {
+      const seq = ++this._seq;
+      const res = await this._ws({ type: "kiwix/search", query: q, book: book.id, limit: 10 });
+      return seq === this._seq ? res.hits : null;
+    };
     input.addEventListener("input", () => {
       clearTimeout(this._debounce);
       const q = input.value.trim();
       if (!q) { close(); return; }
       this._debounce = setTimeout(async () => {
-        const seq = ++this._seq;
         try {
-          const { hits } = await this._ws({ type: "kiwix/search", query: q, book: book.id, limit: 10 });
-          if (seq !== this._seq) return;
+          const found = await search(q);
+          if (!found) return;
+          hits = found; sel = 0;
           drop.innerHTML = hits.length
             ? hits.map((h, i) => `<button class="hit" data-i="${i}"><span class="t">${esc(h.title)}</span></button>`).join("")
             : `<div class="empty" style="padding:12px">No matches</div>`;
-          drop.hidden = false;
-          drop.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", async () => {
-            $("iframe").src = entryUrl(await this._ensureSession(), book.id, hits[b.dataset.i].path);
-            input.value = "";
-            close();
-          }));
+          drop.hidden = false; mark();
+          drop.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("mousedown", (e) => { e.preventDefault(); choose(Number(b.dataset.i)); }));
         } catch (err) { this._toast(err.message, true); }
-      }, 220);
+      }, 200);
     });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { input.value = ""; close(); }
-      if (e.key === "Enter") { e.preventDefault(); drop.querySelector("[data-i]")?.click(); }
+    input.addEventListener("keydown", async (e) => {
+      if (e.key === "Escape") { input.value = ""; close(); input.blur(); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (!hits.length) return;
+        e.preventDefault();
+        sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; mark();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        clearTimeout(this._debounce);
+        if (!hits.length && input.value.trim()) {   // pressed Enter before the list appeared
+          try { hits = (await search(input.value.trim())) || []; sel = 0; } catch (err) { this._toast(err.message, true); return; }
+        }
+        choose(sel);
+      }
     });
-    input.addEventListener("blur", () => setTimeout(close, 180));
+    input.addEventListener("blur", () => setTimeout(close, 150));
+    this._view().addEventListener("keydown", (e) => this._onKey(e));
   }
 }
 

@@ -8,7 +8,7 @@ What works today:
 
 - A **Kiwix** sidebar panel (admins only):
   - **Get content** searches the online Kiwix catalog; download progress shows on the row you clicked.
-  - **Read** is a shelf of your books, shown as a grid, a list or a cover flow carousel. Opening a book shows its real pages, with their own styles and images, in a sandboxed frame; search is optional.
+  - **Read** is a shelf of your books, shown as a grid, a list or a cover flow carousel. Opening a book shows its real pages, with their own styles and images, in a sandboxed frame; search is optional. Back and Forward step through the pages you read, Home returns to the shelf, the book name in the breadcrumb opens its front page, and each book remembers where you stopped ("Continue: ..."). Shortcuts: `/` to search, Alt+Left and Alt+Right for back and forward.
   - **Library** lists your books and storage and lets you delete books.
 - `kiwix.lookup` returns the opening sentences of the best match for a topic, with alternatives. No AI model needed.
 - Actions: `kiwix.search_catalog`, `kiwix.download`, `kiwix.delete`, `kiwix.rescan`, `kiwix.lookup`.
