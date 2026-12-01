@@ -53,6 +53,13 @@
         "folder": { "name": "Folder", "description": "Library folder to save into. Defaults to the first one." }
       }
     },
+    "delete": {
+      "name": "Delete",
+      "description": "Delete one book's ZIM file from the library. It can be downloaded again later.",
+      "fields": {
+        "book": { "name": "Book", "description": "The book's id: its file name without .zim." }
+      }
+    },
     "rescan": {
       "name": "Rescan",
       "description": "Re-read the library folders for new or removed ZIM files."

@@ -24,6 +24,9 @@ class KiwixBackend(ABC):
     @abstractmethod
     async def async_get_article(self, book: str, path: str) -> Article | None: ...
 
+    @abstractmethod
+    async def async_delete_book(self, book: str) -> str: ...
+
 
 class LibzimBackend(KiwixBackend):
     """Reads ZIM files from local folders with libzim."""
@@ -43,3 +46,6 @@ class LibzimBackend(KiwixBackend):
 
     async def async_get_article(self, book: str, path: str) -> Article | None:
         return await self._hass.async_add_executor_job(self._library.get_article, book, path)
+
+    async def async_delete_book(self, book: str) -> str:
+        return await self._hass.async_add_executor_job(self._library.delete, book)

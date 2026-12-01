@@ -13,6 +13,10 @@ MOUNT_ROOTS = ("/media", "/share")
 SERVICE_LOOKUP = "lookup"
 SERVICE_RESCAN = "rescan"
 SERVICE_DOWNLOAD = "download"
+SERVICE_DELETE = "delete"
+
+PANEL_URL_PATH = "kiwix"
+PANEL_STATIC_URL = "/kiwix_static"
 SERVICE_SEARCH_CATALOG = "search_catalog"
 
 EVENT_DOWNLOAD_PROGRESS = "kiwix_download_progress"

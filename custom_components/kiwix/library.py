@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from itertools import zip_longest
 from pathlib import Path
@@ -20,6 +21,8 @@ class Book:
     title: str
     language: str
     entry_count: int
+    size_bytes: int = 0
+    folder: str = ""  # the library source it was found in
 
 
 @dataclass(frozen=True)
@@ -70,12 +73,30 @@ class ZimLibrary:
                         title=meta["Title"] or book_id,
                         language=meta["Language"],
                         entry_count=archive.entry_count,
+                        size_bytes=file.stat().st_size,
+                        folder=folder,
                     )
                     archives[book_id] = archive
                 except RuntimeError:
                     continue  # unreadable or partial file (e.g. an unfinished download)
         self._archives, self._books = archives, books
         return list(books.values())
+
+    def delete(self, book_id: str) -> str:
+        """Delete a book's ZIM file and forget it. Returns the deleted path.
+
+        Only files that were found in a configured folder can be deleted.
+        """
+        book = self._books.get(book_id)
+        if book is None:
+            raise KeyError(book_id)
+        real = os.path.realpath(book.path)
+        if not any(real.startswith(os.path.realpath(f) + os.sep) for f in self._folders):
+            raise PermissionError("file is outside the library folders")
+        self._archives.pop(book_id, None)  # release the open file before unlinking
+        del self._books[book_id]
+        os.remove(real)
+        return book.path
 
     def books(self) -> list[Book]:
         return list(self._books.values())

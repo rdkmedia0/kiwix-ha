@@ -3,6 +3,7 @@
   "name": "Kiwix",
   "codeowners": ["@rdkmedia0"],
   "config_flow": true,
+  "dependencies": ["http", "frontend", "panel_custom", "websocket_api"],
   "documentation": "https://github.com/rdkmedia0/kiwix-ha",
   "integration_type": "service",
   "iot_class": "local_polling",

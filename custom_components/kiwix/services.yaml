@@ -18,6 +18,13 @@ lookup:
           max: 10
           mode: box
 rescan:
+delete:
+  fields:
+    book:
+      required: true
+      example: wikipedia_en_top_mini_2026-09
+      selector:
+        text:
 search_catalog:
   fields:
     query:
