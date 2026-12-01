@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 from dataclasses import dataclass
 from itertools import zip_longest
 from pathlib import Path
@@ -47,6 +48,9 @@ class Article:
     path: str
     title: str
     html: str
+
+
+_ASSET = re.compile(r"\.(?:css|js|mjs|json|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|eot|mp[34]|webm|ogg|pdf)$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -159,22 +163,49 @@ class ZimLibrary:
         return hits
 
     def get_resource(self, book: str, path: str) -> Resource | None:
-        """Raw bytes for `path`, a redirect target, or None. An empty path means the book's main page."""
+        """Raw bytes for `path`, a redirect target, or None.
+
+        An empty path (the book's root address) redirects to the main page's own path rather
+        than serving it in place: pages link with relative URLs such as ../Books/Cancer_care,
+        and those only resolve correctly from the address the page really lives at.
+        """
         archive = self._archives.get(book)
         if archive is None:
             return None
+        if not path:
+            main = self._books[book].main_path
+            return Resource(redirect_to=main) if main else None
         try:
-            if not path:
-                path = self._books[book].main_path
-                if not path:
-                    return None
             entry = archive.get_entry_by_path(path)
             if entry.is_redirect:
                 return Resource(redirect_to=entry.get_redirect_entry().path)
             item = entry.get_item()
             return Resource(item.mimetype or "application/octet-stream", bytes(item.content))
         except KeyError:
+            alternative = self._same_title_other_spelling(archive, path)
+            return Resource(redirect_to=alternative) if alternative else None
+
+    @staticmethod
+    def _same_title_other_spelling(archive: Archive, path: str) -> str | None:
+        """Path of a page whose title differs from `path` only in letter case or _ versus space.
+
+        Wikipedia links are exact, but a few differ by case from the page they mean
+        (BOX_(drug) vs BOx_(drug)). Pages like images are never guessed.
+        """
+        if _ASSET.search(path):
             return None
+        wanted = path.replace("_", " ")
+        for candidate in dict.fromkeys((wanted, wanted[:1].upper() + wanted[1:], wanted.title())):
+            try:
+                entry = archive.get_entry_by_title(candidate)
+                return entry.get_redirect_entry().path if entry.is_redirect else entry.path
+            except KeyError:
+                continue
+        for found in SuggestionSearcher(archive).suggest(wanted).get_results(0, 5):
+            if found.replace("_", " ").casefold() == wanted.casefold():
+                entry = archive.get_entry_by_path(found)
+                return entry.get_redirect_entry().path if entry.is_redirect else entry.path
+        return None
 
     def get_article(self, book: str, path: str) -> Article | None:
         archive = self._archives.get(book)

@@ -53,7 +53,8 @@ def _make_zim(folder: Path, name: str, pages: dict, redirects: dict[str, str] | 
         c.add_illustration(PNG, 48)  # libzim 4: content first, then size
         for key, value in pages.items():
             mime, body = value if isinstance(value, tuple) else ("text/html", value)
-            c.add_item(_Page(key, key, body, mime))
+            # as in real ZIMs: the path uses underscores, the title uses spaces
+            c.add_item(_Page(key, key.replace("_", " ") if mime == "text/html" else key, body, mime))
         for title, target in (redirects or {}).items():
             c.add_redirection(title.replace(" ", "_"), title, target, {Hint.FRONT_ARTICLE: True})
         for k, v in (("Title", f"{name} title"), ("Language", "eng"), ("Creator", "t"),
