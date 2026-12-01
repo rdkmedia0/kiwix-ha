@@ -10,6 +10,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
 from . import manager
+from .const import READER_TOKEN_TTL
+from .content_view import KiwixContentView, mint_token
 from .text import clean_query, html_to_text
 
 MAX_ARTICLE_CHARS = 60_000
@@ -21,8 +23,9 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     if hass.data.get(_REGISTERED):
         return
     hass.data[_REGISTERED] = True
-    for command in (ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article):
+    for command in (ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session):
         websocket_api.async_register_command(hass, command)
+    hass.http.register_view(KiwixContentView())
 
 
 def _run(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any], coro) -> None:
@@ -100,6 +103,7 @@ def ws_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         vol.Required("type"): "kiwix/search",
         vol.Required("query"): vol.All(str, vol.Length(min=1, max=200)),
         vol.Optional("book"): str,
+        vol.Optional("limit", default=10): vol.All(int, vol.Range(min=1, max=30)),
     }
 )
 @callback
@@ -108,10 +112,19 @@ def ws_search(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 
     async def run() -> dict[str, Any]:
         backend = manager.get_entry(hass).runtime_data.backend
-        hits = await backend.async_search(clean_query(msg["query"]), msg.get("book"), limit=10)
+        hits = await backend.async_search(clean_query(msg["query"]), msg.get("book"), limit=msg["limit"])
         return {"hits": [{"book": h.book, "path": h.path, "title": h.title} for h in hits]}
 
     _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/reader_session"})
+@callback
+def ws_reader_session(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """A short-lived token for the reader iframe; see content_view.py."""
+    token = mint_token(hass)
+    connection.send_result(msg["id"], {"base": f"/api/kiwix/r/{token}", "expires_in": READER_TOKEN_TTL})
 
 
 @websocket_api.require_admin

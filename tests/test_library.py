@@ -14,9 +14,9 @@ from text import clean_query, html_to_text, opening_sentences  # noqa: E402
 
 
 class _Page(Item):
-    def __init__(self, path: str, title: str, html: str) -> None:
+    def __init__(self, path: str, title: str, body: str | bytes, mimetype: str = "text/html") -> None:
         super().__init__()
-        self._p, self._t, self._h = path, title, html
+        self._p, self._t, self._b, self._m = path, title, body, mimetype
 
     def get_path(self) -> str:
         return self._p
@@ -25,13 +25,13 @@ class _Page(Item):
         return self._t
 
     def get_mimetype(self) -> str:
-        return "text/html"
+        return self._m
 
-    def get_contentprovider(self) -> StringProvider:
-        return StringProvider(self._h)
+    def get_contentprovider(self):
+        return StringProvider(self._b)  # libzim 4 accepts bytes too
 
     def get_hints(self) -> dict:
-        return {Hint.FRONT_ARTICLE: True}
+        return {Hint.FRONT_ARTICLE: self._m == "text/html"}
 
 
 MERCURY = (
@@ -41,13 +41,19 @@ MERCURY = (
 )
 
 
-def _make_zim(folder: Path, name: str, pages: dict[str, str], redirects: dict[str, str] | None = None) -> Path:
-    """Build a ZIM. `redirects` maps an alternative title to the target page path."""
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8ffff3f0005fe02fea7d6aa700000000049454e44ae426082")
+
+
+def _make_zim(folder: Path, name: str, pages: dict, redirects: dict[str, str] | None = None) -> Path:
+    """Build a ZIM. A page value is HTML text or a (mimetype, content) tuple; the first page is the
+    main page. `redirects` maps an alternative title to the target page path."""
     path = folder / f"{name}.zim"
     with Creator(str(path)).config_indexing(True, "eng") as c:
         c.set_mainpath(next(iter(pages)))
-        for key, html in pages.items():
-            c.add_item(_Page(key, key, html))
+        c.add_illustration(PNG, 48)  # libzim 4: content first, then size
+        for key, value in pages.items():
+            mime, body = value if isinstance(value, tuple) else ("text/html", value)
+            c.add_item(_Page(key, key, body, mime))
         for title, target in (redirects or {}).items():
             c.add_redirection(title.replace(" ", "_"), title, target, {Hint.FRONT_ARTICLE: True})
         for k, v in (("Title", f"{name} title"), ("Language", "eng"), ("Creator", "t"),

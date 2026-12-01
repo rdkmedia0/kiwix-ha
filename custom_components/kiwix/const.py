@@ -15,6 +15,8 @@ SERVICE_RESCAN = "rescan"
 SERVICE_DOWNLOAD = "download"
 SERVICE_DELETE = "delete"
 
+READER_TOKEN_TTL = 12 * 3600  # seconds a reader link stays valid
+
 PANEL_URL_PATH = "kiwix"
 PANEL_STATIC_URL = "/kiwix_static"
 SERVICE_SEARCH_CATALOG = "search_catalog"

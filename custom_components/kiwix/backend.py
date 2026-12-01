@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 
 from homeassistant.core import HomeAssistant
 
-from .library import Article, Book, SearchHit, ZimLibrary
+from .library import Article, Book, Resource, SearchHit, ZimLibrary
 
 
 class KiwixBackend(ABC):
@@ -23,6 +23,9 @@ class KiwixBackend(ABC):
 
     @abstractmethod
     async def async_get_article(self, book: str, path: str) -> Article | None: ...
+
+    @abstractmethod
+    async def async_get_resource(self, book: str, path: str) -> Resource | None: ...
 
     @abstractmethod
     async def async_delete_book(self, book: str) -> str: ...
@@ -46,6 +49,9 @@ class LibzimBackend(KiwixBackend):
 
     async def async_get_article(self, book: str, path: str) -> Article | None:
         return await self._hass.async_add_executor_job(self._library.get_article, book, path)
+
+    async def async_get_resource(self, book: str, path: str) -> Resource | None:
+        return await self._hass.async_add_executor_job(self._library.get_resource, book, path)
 
     async def async_delete_book(self, book: str) -> str:
         return await self._hass.async_add_executor_job(self._library.delete, book)

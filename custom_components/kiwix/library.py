@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from dataclasses import dataclass
 from itertools import zip_longest
@@ -23,6 +24,10 @@ class Book:
     entry_count: int
     size_bytes: int = 0
     folder: str = ""  # the library source it was found in
+    description: str = ""
+    icon: str = ""  # data: URL of the 48 px illustration, or ""
+    main_path: str = ""  # entry the book opens on
+    articles: int = 0  # readable pages (entry_count also counts images and stylesheets); 0 = unknown
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,15 @@ class Article:
     path: str
     title: str
     html: str
+
+
+@dataclass(frozen=True)
+class Resource:
+    """One raw ZIM entry (page, stylesheet, image...) or a redirect to another path."""
+
+    mimetype: str = ""
+    content: bytes = b""
+    redirect_to: str = ""
 
 
 class ZimLibrary:
@@ -66,7 +80,7 @@ class ZimLibrary:
                     continue
                 try:
                     archive = Archive(str(file))
-                    meta = {k: _meta(archive, k) for k in ("Title", "Language")}
+                    meta = {k: _meta(archive, k) for k in ("Title", "Language", "Description", "Counter")}
                     books[book_id] = Book(
                         id=book_id,
                         path=str(file),
@@ -75,6 +89,12 @@ class ZimLibrary:
                         entry_count=archive.entry_count,
                         size_bytes=file.stat().st_size,
                         folder=folder,
+                        description=meta["Description"],
+                        icon=_icon(archive),
+                        articles=_articles(meta["Counter"]),
+                        main_path=archive.main_entry.get_redirect_entry().path
+                        if archive.has_main_entry and archive.main_entry.is_redirect
+                        else (archive.main_entry.path if archive.has_main_entry else ""),
                     )
                     archives[book_id] = archive
                 except RuntimeError:
@@ -138,6 +158,24 @@ class ZimLibrary:
                 add(archive.get_entry_by_path(found.path))  # libzim 4: SearchResult objects
         return hits
 
+    def get_resource(self, book: str, path: str) -> Resource | None:
+        """Raw bytes for `path`, a redirect target, or None. An empty path means the book's main page."""
+        archive = self._archives.get(book)
+        if archive is None:
+            return None
+        try:
+            if not path:
+                path = self._books[book].main_path
+                if not path:
+                    return None
+            entry = archive.get_entry_by_path(path)
+            if entry.is_redirect:
+                return Resource(redirect_to=entry.get_redirect_entry().path)
+            item = entry.get_item()
+            return Resource(item.mimetype or "application/octet-stream", bytes(item.content))
+        except KeyError:
+            return None
+
     def get_article(self, book: str, path: str) -> Article | None:
         archive = self._archives.get(book)
         if archive is None:
@@ -150,6 +188,27 @@ class ZimLibrary:
         except KeyError:
             return None
         return Article(book, entry.path, entry.title, bytes(item.content).decode("utf-8", "replace"))
+
+
+def _articles(counter: str) -> int:
+    """Pages in the ZIM's `Counter` metadata ("text/html=123;image/png=45"), or 0 if absent."""
+    total = 0
+    for part in counter.split(";"):
+        mime, _, count = part.partition("=")
+        if mime.strip().startswith("text/html") and count.strip().isdigit():
+            total += int(count)
+    return total
+
+
+def _icon(archive: Archive) -> str:
+    """The book's 48 px illustration as a data: URL, or "" when it has none."""
+    try:
+        if archive.has_illustration(48):
+            item = archive.get_illustration_item(48)
+            return f"data:{item.mimetype or 'image/png'};base64," + base64.b64encode(bytes(item.content)).decode()
+    except (RuntimeError, KeyError):
+        pass
+    return ""
 
 
 def _meta(archive: Archive, key: str) -> str:

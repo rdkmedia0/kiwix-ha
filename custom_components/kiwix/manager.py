@@ -172,9 +172,13 @@ async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
                 "title": b.title,
                 "language": b.language,
                 "entries": b.entry_count,
+                "articles": b.articles,
                 "size_bytes": b.size_bytes,
                 "file": Path(b.path).name,
                 "folder": b.folder,
+                "description": b.description,
+                "icon": b.icon,
+                "main_path": b.main_path,
             }
             for b in books
         ],

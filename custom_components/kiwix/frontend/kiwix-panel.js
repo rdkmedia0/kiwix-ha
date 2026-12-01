@@ -1,15 +1,37 @@
 /* Kiwix sidebar panel. Plain custom element, no build step.
- * Talks to the integration only through its WebSocket commands (kiwix/*). */
+ * Talks to the integration through its WebSocket commands (kiwix/*) and shows book pages
+ * from /api/kiwix/r/<token>/... inside a sandboxed iframe (see content_view.py).
+ * The iframe has no allow-scripts, so no script in a ZIM can run; the server's CSP forbids scripts too.
+ * allow-same-origin is there because some browsers refuse a fully opaque sandboxed frame. */
 
 const SUGGESTIONS = [
   ["Wikipedia", "wikipedia"],
-  ["Medicine (WikiMed)", "wikimed"],
-  ["Repair guides (iFixit)", "ifixit"],
-  ["Travel (Wikivoyage)", "wikivoyage"],
-  ["Textbooks (Wikibooks)", "wikibooks"],
-  ["Dictionary (Wiktionary)", "wiktionary"],
+  ["Medicine", "wikimed"],
+  ["Repair guides", "ifixit"],
+  ["Travel", "wikivoyage"],
+  ["Textbooks", "wikibooks"],
+  ["Dictionary", "wiktionary"],
 ];
 const FREE_SPACE_MARGIN = 256 * 1024 * 1024; // must match downloader.py
+const SESSION_REFRESH_MS = 6 * 3600 * 1000; // tokens last 12 h on the server
+
+const ICON = {
+  download: "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
+  delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
+  search: "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z",
+  back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
+  home: "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z",
+  check: "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,16.5L6.5,12L7.91,10.59L11,13.67L16.59,8.09L18,9.5L11,16.5Z",
+  menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  grid: "M3,11H11V3H3M3,21H11V13H3M13,21H21V13H13M13,3V11H21V3",
+  list: "M3,5H7V9H3V5M9,5H21V9H9V5M3,11H7V15H3V11M9,11H21V15H9V11M3,17H7V21H3V17M9,17H21V21H9V17",
+  flow: "M7,19H17V5H7V19M2,17H6V7H2V17M18,7V17H22V7H18Z",
+  chevl: "M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z",
+  chevr: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
+};
+const icon = (name, size = 20) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" d="${ICON[name]}"/></svg>`;
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -19,53 +41,167 @@ const fmtBytes = (n) => {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
   return `${Math.max(1, Math.round(n / 1e6))} MB`;
 };
+const fmtMB = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
+
+const FLAVOURS = {
+  mini: "Mini · intro of each article",
+  nopic: "No pictures",
+  maxi: "Complete",
+  nodet: "No details",
+  novid: "No videos",
+};
+const flavourOf = (file) => {
+  const m = /_(mini|nopic|maxi|nodet|novid)(?:_|\.)/.exec(file);
+  return m ? FLAVOURS[m[1]] : "";
+};
+
+// A coloured tile with the first letter, for books and results without an illustration.
+const tile = (title, size = 48) => {
+  let h = 0;
+  for (const ch of title) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const letter = esc((title.match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase());
+  return `<div class="tile" style="width:${size}px;height:${size}px;background:hsl(${h} 45% 42%);font-size:${size * 0.46}px">${letter}</div>`;
+};
+const bookIcon = (b, size = 48) =>
+  b.icon ? `<img class="ico" src="${esc(b.icon)}" width="${size}" height="${size}" alt="">` : tile(b.title, size);
+
+const entryUrl = (base, book, path) =>
+  `${base}/${encodeURIComponent(book)}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 const STYLE = `
-  :host { display: block; min-height: 100%; background: var(--primary-background-color); color: var(--primary-text-color);
-          font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+  :host { display: flex; flex-direction: column; height: 100%; min-height: 100vh; background: var(--primary-background-color);
+          color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
   * { box-sizing: border-box; }
-  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 16px;
+  svg { display: block; flex: none; }
+  header { flex: none; display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 12px;
            background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
-  header h1 { font-size: 20px; font-weight: 400; margin: 0; flex: 1; }
-  header button.menu { background: none; border: 0; color: inherit; font-size: 24px; cursor: pointer; padding: 8px; display: none; }
-  :host([narrow]) header button.menu { display: block; }
-  nav { display: flex; gap: 4px; padding: 0 12px; background: var(--card-background-color); border-bottom: 1px solid var(--divider-color); }
-  nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 14px 16px; font: inherit; font-weight: 500;
-               color: var(--secondary-text-color); cursor: pointer; }
+  header h1 { font-size: 20px; font-weight: 400; margin: 0 0 0 4px; flex: 1; }
+  .iconbtn { background: none; border: 0; color: inherit; width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+             display: inline-flex; align-items: center; justify-content: center; }
+  .iconbtn:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+  header .iconbtn.menu { display: none; }
+  :host([narrow]) header .iconbtn.menu { display: inline-flex; }
+  nav { flex: none; display: flex; gap: 2px; padding: 0 8px; background: var(--card-background-color); border-bottom: 1px solid var(--divider-color); overflow-x: auto; }
+  nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 14px 18px 11px; font: inherit; font-weight: 500;
+               color: var(--secondary-text-color); cursor: pointer; white-space: nowrap; }
+  nav button:hover { color: var(--primary-text-color); }
   nav button.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-  main { max-width: 920px; margin: 0 auto; padding: 16px; }
+  main { flex: 1; min-height: 0; overflow: auto; }
+  main.reading { overflow: hidden; display: flex; flex-direction: column; }
+  .page { max-width: 1040px; margin: 0 auto; padding: 20px 16px 40px; }
+  :focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+
   .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
-          box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); padding: 16px; margin-bottom: 16px; }
-  .card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 500; }
-  .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--divider-color); }
-  .row:first-of-type { border-top: 0; }
-  .grow { flex: 1; min-width: 0; }
-  .title { font-weight: 500; }
-  .meta { color: var(--secondary-text-color); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
-  .summary { font-size: 14px; margin-top: 4px; }
-  button.btn { background: var(--primary-color); color: var(--text-primary-color, #fff); border: 0; border-radius: 8px;
-               padding: 9px 16px; font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
-  button.btn:disabled { opacity: .45; cursor: default; }
-  button.btn.ghost { background: none; color: var(--error-color, #db4437); border: 1px solid var(--divider-color); }
-  button.chip { background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color);
-                border-radius: 16px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-  form { display: flex; gap: 8px; flex-wrap: wrap; }
-  input { flex: 1; min-width: 140px; padding: 10px 12px; font: inherit; color: var(--primary-text-color);
-          background: var(--secondary-background-color); border: 1px solid var(--divider-color); border-radius: 8px; }
-  input.lang { flex: 0 0 90px; min-width: 70px; }
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  .bar { height: 8px; border-radius: 4px; background: var(--divider-color); overflow: hidden; margin-top: 8px; }
-  .bar > div { height: 100%; background: var(--primary-color); transition: width .3s; }
-  .empty { color: var(--secondary-text-color); padding: 8px 0; }
-  .warn { color: var(--warning-color, #e6a700); font-size: 13px; margin-top: 4px; }
+          box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); padding: 18px; margin-bottom: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
+  .sub { color: var(--secondary-text-color); font-size: 13px; line-height: 1.45; }
+  .section-title { font-size: 13px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--secondary-text-color); margin: 22px 4px 10px; }
+
+  .tile { border-radius: 12px; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; flex: none; }
+  img.ico { border-radius: 10px; flex: none; background: #fff; object-fit: contain; }
+
+  .btn { display: inline-flex; align-items: center; gap: 8px; background: var(--primary-color); color: var(--text-primary-color, #fff); border: 0;
+         border-radius: 20px; padding: 9px 18px; font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.quiet { background: none; color: var(--secondary-text-color); border: 1px solid var(--divider-color); }
+  .btn.quiet:hover:not(:disabled) { color: var(--error-color, #db4437); border-color: currentColor; filter: none; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--secondary-background-color); border: 1px solid var(--divider-color);
+          color: var(--primary-text-color); border-radius: 16px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chip:hover { border-color: var(--primary-color); color: var(--primary-color); }
+  .badge { display: inline-block; font-size: 12px; line-height: 1; padding: 4px 8px; border-radius: 10px;
+           background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--primary-color); white-space: nowrap; }
+  .badge.ok { background: color-mix(in srgb, var(--success-color, #43a047) 16%, transparent); color: var(--success-color, #43a047); display: inline-flex; gap: 4px; align-items: center; }
+  .badge.plain { background: var(--secondary-background-color); color: var(--secondary-text-color); }
+
+  .searchbox { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+  .searchbox svg { position: absolute; left: 12px; color: var(--secondary-text-color); pointer-events: none; }
+  .searchbox input { width: 100%; padding: 11px 14px 11px 40px; font: inherit; color: var(--primary-text-color);
+                     background: var(--secondary-background-color); border: 1px solid var(--divider-color); border-radius: 24px; }
+  .searchbox input:focus { outline: none; border-color: var(--primary-color); }
+  form.row-form { display: flex; gap: 8px; flex-wrap: wrap; }
+  input.lang { flex: 0 0 84px; padding: 11px 12px; font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
+               border: 1px solid var(--divider-color); border-radius: 24px; text-align: center; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+  .book { display: flex; gap: 14px; text-align: left; font: inherit; color: inherit; background: var(--card-background-color); cursor: pointer;
+          border: 1px solid var(--divider-color); border-radius: var(--ha-card-border-radius, 12px); padding: 16px; transition: box-shadow .15s, transform .15s, border-color .15s; }
+  .book:hover { border-color: var(--primary-color); box-shadow: 0 4px 14px rgba(0,0,0,.14); transform: translateY(-1px); }
+  .book .body { min-width: 0; flex: 1; }
+  .book .t { font-weight: 500; font-size: 16px; line-height: 1.3; }
+  .book .d { color: var(--secondary-text-color); font-size: 13px; line-height: 1.4; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .book .m { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+
+  .item { display: flex; gap: 14px; align-items: flex-start; padding: 16px 0; border-top: 1px solid var(--divider-color); }
+  .item:first-child { border-top: 0; padding-top: 4px; }
+  .item:last-child { padding-bottom: 4px; }
+  .item .body { flex: 1; min-width: 0; }
+  .item .t { font-weight: 500; line-height: 1.3; }
+  .item .d { font-size: 14px; margin-top: 3px; }
+  .item .m { color: var(--secondary-text-color); font-size: 13px; margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; overflow-wrap: anywhere; }
+  .item .act { flex: none; min-width: 112px; text-align: right; padding-top: 2px; }
+  .pct { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary-color); }
+  .bar { height: 8px; border-radius: 4px; background: var(--divider-color); overflow: hidden; margin-top: 10px; }
+  .bar > div { height: 100%; border-radius: 4px; background: var(--primary-color); transition: width .4s ease; }
+  .bar.wait > div { width: 35% !important; animation: slide 1.1s ease-in-out infinite alternate; }
+  @keyframes slide { from { margin-left: 0 } to { margin-left: 65% } }
+  .empty { color: var(--secondary-text-color); text-align: center; padding: 28px 12px; line-height: 1.5; }
+  .empty b { color: var(--primary-text-color); }
+  .warn { color: var(--warning-color, #e6a700); font-size: 13px; margin-top: 6px; }
   .err { color: var(--error-color, #db4437); }
-  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 5; max-width: 90vw;
-           background: var(--primary-text-color); color: var(--primary-background-color); padding: 12px 20px; border-radius: 8px; }
-  article h2 { font-size: 22px; margin: 0 0 8px; }
-  article p { line-height: 1.55; margin: 0 0 12px; }
-  a.hit { display: block; padding: 10px 0; border-top: 1px solid var(--divider-color); color: var(--primary-color); cursor: pointer; }
-  a.hit:first-of-type { border-top: 0; }
-  a.hit small { color: var(--secondary-text-color); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9; max-width: 90vw;
+           background: var(--primary-text-color); color: var(--primary-background-color); padding: 12px 20px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+  .toast.err { color: #fff; background: var(--error-color, #db4437); }
+
+  .hit { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0;
+         border-top: 1px solid var(--divider-color); padding: 11px 6px; cursor: pointer; border-radius: 6px; }
+  .hit:first-child { border-top: 0; }
+  .hit:hover, .hit.sel { background: var(--secondary-background-color); }
+  .hit .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .shelfbar { display: flex; align-items: center; gap: 12px; max-width: 760px; margin: 0 auto 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 22px; overflow: hidden; flex: none; background: var(--card-background-color); }
+  .seg button { background: none; border: 0; color: var(--secondary-text-color); padding: 9px 12px; cursor: pointer; display: inline-flex; }
+  .seg button:hover { color: var(--primary-text-color); }
+  .seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--primary-color) 16%, transparent); color: var(--primary-color); }
+
+  .flowwrap { position: relative; height: 330px; margin-top: 10px; outline: none; }
+  .flowwrap .stage { position: absolute; inset: 0; perspective: 1100px; perspective-origin: 50% 40%; }
+  .cover { position: absolute; left: 50%; top: 14px; width: 210px; height: 270px; margin-left: -105px; border-radius: 14px; cursor: pointer;
+           background: linear-gradient(160deg, hsl(var(--h) 48% 46%), hsl(calc(var(--h) + 30) 50% 28%)); color: #fff; padding: 18px 16px;
+           display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center;
+           box-shadow: 0 10px 28px rgba(0,0,0,.35); transition: transform .45s cubic-bezier(.2,.7,.2,1), opacity .35s; -webkit-box-reflect: below 6px linear-gradient(transparent 72%, rgba(255,255,255,.22)); }
+  .cover.center { box-shadow: 0 14px 36px rgba(0,0,0,.45); }
+  .cv-art { flex: 1; display: flex; align-items: center; justify-content: center; }
+  .cv-art img { border-radius: 16px; background: #fff; padding: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.3); width: 96px; height: 96px; object-fit: contain; }
+  .cv-art span { font-size: 78px; font-weight: 700; opacity: .92; }
+  .cv-title { font-weight: 600; font-size: 16px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .paddle { position: absolute; top: 108px; z-index: 200; width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--divider-color); cursor: pointer;
+            background: var(--card-background-color); color: var(--primary-text-color); display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .paddle:hover:not(:disabled) { color: var(--primary-color); border-color: var(--primary-color); }
+  .paddle:disabled { opacity: .3; cursor: default; }
+  .paddle.l { left: 4px; } .paddle.r { right: 4px; }
+  .caption { text-align: center; max-width: 560px; margin: 30px auto 0; }
+  .caption .ct { font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+
+  .reader { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .rbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--card-background-color); border-bottom: 1px solid var(--divider-color); }
+  .rbar .title { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 500; flex: 0 1 auto; max-width: 34%; }
+  .rbar .title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rbar .iconbtn { color: var(--secondary-text-color); }
+  .rbar .iconbtn:hover { color: var(--primary-text-color); }
+  .rbar .searchbox { max-width: 520px; margin-left: auto; }
+  .drop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 6; background: var(--card-background-color); border: 1px solid var(--divider-color);
+          border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); padding: 6px; max-height: 60vh; overflow: auto; }
+  iframe.page-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+  @media (max-width: 640px) {
+    .rbar .title span { display: none; }
+    .rbar .title { max-width: none; }
+    .item { flex-wrap: wrap; }
+    .item .act { min-width: 0; margin-left: 62px; text-align: left; }
+  }
 `;
 
 class KiwixPanel extends HTMLElement {
@@ -76,10 +212,14 @@ class KiwixPanel extends HTMLElement {
     this._lib = null;
     this._catalog = null; // null = not searched yet
     this._busy = {};
-    this._hits = null;
-    this._article = null;
+    this._shelfHits = null;
+    this._reader = null; // {book, url} while a book is open
+    try { this._mode = localStorage.getItem("kiwix.shelfMode") || "grid"; } catch { this._mode = "grid"; }
+    if (!["grid", "list", "flow"].includes(this._mode)) this._mode = "grid";
+    this._session = null; // {base, at}
     this._unsubs = [];
     this._built = false;
+    this._seq = 0;
   }
 
   set hass(hass) {
@@ -113,15 +253,14 @@ class KiwixPanel extends HTMLElement {
 
   _build() {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <header><button class="menu" aria-label="Menu">&#9776;</button><h1>Kiwix</h1></header>
+      <header><button class="iconbtn menu" aria-label="Menu">${icon("menu", 24)}</button><h1>Kiwix</h1></header>
       <nav>
         <button data-tab="library">Library</button>
         <button data-tab="get">Get content</button>
         <button data-tab="read">Read</button>
       </nav>
       <main id="main"></main><div id="toast"></div>`;
-    const $ = (s) => this.shadowRoot.querySelector(s);
-    $("button.menu").addEventListener("click", () =>
+    this.shadowRoot.querySelector("button.menu").addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
     this.shadowRoot.querySelectorAll("nav button").forEach((b) =>
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._render(); }));
@@ -129,11 +268,11 @@ class KiwixPanel extends HTMLElement {
     this._render();
   }
 
-  async _ws(msg) { return this._hass.callWS(msg); }
+  _ws(msg) { return this._hass.callWS(msg); }
 
   _toast(text, isError = false) {
     const el = this.shadowRoot.querySelector("#toast");
-    el.innerHTML = `<div class="toast ${isError ? "err" : ""}">${esc(text)}</div>`;
+    el.innerHTML = `<div class="toast ${isError ? "err" : ""}" role="status">${esc(text)}</div>`;
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => (el.innerHTML = ""), 5000);
   }
@@ -152,21 +291,29 @@ class KiwixPanel extends HTMLElement {
     if (e.event_type === "kiwix_download_progress") {
       if (this._lib) this._lib.downloads[d.file] = { bytes: d.bytes, total: d.total };
       this._updateProgress();
-    } else {
-      this._toast(d.ok ? `${d.file} is ready` : `Download failed: ${d.error}`, !d.ok);
-      this._loadLibrary();
-      if (d.ok && this._catalog) this._catalog.results.forEach((r) => { if (r.file === d.file) r.installed = true; });
+      return;
     }
+    if (this._lib) delete this._lib.downloads[d.file];
+    this._toast(d.ok ? `${d.file} is ready to read` : `Download failed: ${d.error}`, !d.ok);
+    if (d.ok && this._catalog) this._catalog.results.forEach((r) => { if (r.file === d.file) r.installed = true; });
+    this._loadLibrary();
   }
 
+  /** Update every progress bar on screen (Library and Get content) without re-rendering. */
   _updateProgress() {
+    const downloads = this._lib?.downloads || {};
     this.shadowRoot.querySelectorAll("[data-progress]").forEach((el) => {
-      const p = this._lib?.downloads[el.dataset.progress];
+      const p = downloads[el.dataset.progress];
       if (!p || !p.total) return;
       const pct = Math.floor((p.bytes * 100) / p.total);
-      el.querySelector("div").style.width = `${pct}%`;
-      const label = this.shadowRoot.querySelector(`[data-label="${CSS.escape(el.dataset.progress)}"]`);
-      if (label) label.textContent = `${pct}% of ${fmtBytes(p.total)}`;
+      el.classList.remove("wait");
+      el.firstElementChild.style.width = `${pct}%`;
+      const label = el.parentElement.querySelector("[data-label]");
+      if (label) label.textContent = `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}`;
+    });
+    this.shadowRoot.querySelectorAll("[data-pct]").forEach((el) => {
+      const p = downloads[el.dataset.pct];
+      if (p && p.total) el.textContent = `${Math.floor((p.bytes * 100) / p.total)}%`;
     });
   }
 
@@ -174,13 +321,15 @@ class KiwixPanel extends HTMLElement {
     if (!this._built) return;
     this.shadowRoot.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === this._tab));
     const main = this.shadowRoot.querySelector("#main");
-    // Re-rendering a tab would wipe a half-typed search, so only rebuild what changed.
-    if (main.dataset.tab !== this._tab) {
-      main.dataset.tab = this._tab;
-      main.innerHTML = `<div id="view"></div>`;
-      this._shell = null;
+    const mode = this._tab === "read" && this._reader ? "reader" : this._tab;
+    // Re-rendering a tab would wipe a half-typed search, so only rebuild when the view itself changes.
+    if (main.dataset.view !== mode) {
+      main.dataset.view = mode;
+      main.classList.toggle("reading", mode === "reader");
+      main.innerHTML = mode === "reader" ? `<div class="reader" id="view"></div>` : `<div class="page" id="view"></div>`;
+      this._shell = false;
     }
-    ({ library: () => this._renderLibrary(), get: () => this._renderGet(), read: () => this._renderRead() })[this._tab]();
+    ({ library: () => this._renderLibrary(), get: () => this._renderGet(), read: () => this._renderShelf(), reader: () => this._renderReader() })[mode]();
   }
 
   _view() { return this.shadowRoot.querySelector("#view"); }
@@ -191,24 +340,25 @@ class KiwixPanel extends HTMLElement {
     if (!lib) { this._view().innerHTML = `<div class="card empty">Loading…</div>`; return; }
     const downloads = Object.entries(lib.downloads);
     this._view().innerHTML = `
-      ${downloads.length ? `<div class="card"><h2>Downloading</h2>${downloads.map(([f, p]) => {
-        const pct = p.total ? Math.floor((p.bytes * 100) / p.total) : 0;
-        return `<div class="row"><div class="grow"><div class="title">${esc(f)}</div>
-          <div class="meta" data-label="${esc(f)}">${p.total ? `${pct}% of ${fmtBytes(p.total)}` : "Starting…"}</div>
-          <div class="bar" data-progress="${esc(f)}"><div style="width:${pct}%"></div></div></div></div>`;
-      }).join("")}</div>` : ""}
+      ${downloads.length ? `<div class="card"><h2>Downloading</h2>${downloads.map(([f, p]) => `
+        <div class="item"><div class="body"><div class="t">${esc(f)}</div>
+          <div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(f)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
+          <div class="m"><span data-label>${p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</span></div></div>
+          <div class="act"><span class="pct" data-pct="${esc(f)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span></div></div>`).join("")}</div>` : ""}
       <div class="card"><h2>Books</h2>
         ${lib.books.length ? lib.books.map((b) => `
-          <div class="row"><div class="grow">
-            <div class="title">${esc(b.title)}</div>
-            <div class="meta">${esc(b.file)} · ${esc(b.language || "?")} · ${b.entries.toLocaleString()} entries · ${fmtBytes(b.size_bytes)}</div>
-          </div><button class="btn ghost" data-delete="${esc(b.id)}" data-title="${esc(b.title)}">Delete</button></div>`).join("")
-        : `<div class="empty">No books yet. Open <b>Get content</b> to download one.</div>`}
+          <div class="item">${bookIcon(b, 48)}<div class="body">
+            <div class="t">${esc(b.title)}</div>
+            <div class="m"><span>${esc(b.file)}</span></div>
+            <div class="m"><span class="badge plain">${esc((b.language || "?").toUpperCase())}</span>
+              <span>${(b.articles || b.entries).toLocaleString()} ${b.articles ? "articles" : "entries"}</span><span>${fmtBytes(b.size_bytes)}</span></div>
+          </div><div class="act"><button class="btn quiet" data-delete="${esc(b.id)}" data-title="${esc(b.title)}">${icon("delete", 18)}Delete</button></div></div>`).join("")
+        : `<div class="empty">No books yet.<br>Open <b>Get content</b> to download one.</div>`}
       </div>
       <div class="card"><h2>Storage</h2>
-        ${lib.sources.map((s) => `<div class="row"><div class="grow"><div class="title">${esc(s.path)}</div>
-          <div class="meta ${s.available ? "" : "err"}">${s.available ? `${fmtBytes(s.free_bytes)} free` : "Not available (unplugged or unmounted?)"}</div></div></div>`).join("")}
-        <div class="meta" style="margin-top:8px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div>
+        ${lib.sources.map((s) => `<div class="item"><div class="body"><div class="t">${esc(s.path)}</div>
+          <div class="m ${s.available ? "" : "err"}">${s.available ? `${fmtBytes(s.free_bytes)} free` : "Not available (unplugged or unmounted?)"}</div></div></div>`).join("")}
+        <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div>
       </div>`;
     this._view().querySelectorAll("[data-delete]").forEach((b) => b.addEventListener("click", () => this._delete(b.dataset.delete, b.dataset.title)));
   }
@@ -218,6 +368,7 @@ class KiwixPanel extends HTMLElement {
     try {
       await this._ws({ type: "kiwix/delete", book: id });
       this._toast(`Deleted ${title}`);
+      if (this._reader?.book.id === id) this._reader = null;
       if (this._catalog) this._catalog.results.forEach((r) => { if (r.file === `${id}.zim`) r.installed = false; });
     } catch (err) { this._toast(err.message, true); }
     await this._loadLibrary();
@@ -228,10 +379,12 @@ class KiwixPanel extends HTMLElement {
     if (!this._shell) {
       this._view().innerHTML = `
         <div class="card"><h2>Find content in the Kiwix catalog</h2>
-          <form id="catalog-form"><input id="q" placeholder="Search, for example wikipedia mini" aria-label="Search the catalog">
-            <input id="lang" class="lang" value="eng" aria-label="Language code" title="Three-letter language code, e.g. eng"><button class="btn">Search</button></form>
+          <div class="sub" style="margin-bottom:14px">Names ending in <b>mini</b> or <b>no pictures</b> are small. A full Wikipedia is tens of GB.</div>
+          <form class="row-form" id="catalog-form">
+            <div class="searchbox" style="min-width:200px">${icon("search")}<input id="q" placeholder="Search, for example wikipedia" aria-label="Search the catalog" autocomplete="off"></div>
+            <input id="lang" class="lang" value="eng" aria-label="Language code" title="Three-letter language code, e.g. eng">
+            <button class="btn">Search</button></form>
           <div class="chips">${SUGGESTIONS.map(([l, q]) => `<button class="chip" data-q="${q}">${l}</button>`).join("")}</div>
-          <div class="meta" style="margin-top:12px">Tip: names ending in <b>mini</b> or <b>nopic</b> are small. Full Wikipedia is tens of GB.</div>
         </div><div id="results"></div>`;
       const run = (q) => this._searchCatalog(q);
       this._view().querySelector("#catalog-form").addEventListener("submit", (e) => { e.preventDefault(); run(this._view().querySelector("#q").value.trim()); });
@@ -260,89 +413,242 @@ class KiwixPanel extends HTMLElement {
     if (!el) return;
     const c = this._catalog;
     if (!c) { el.innerHTML = ""; return; }
-    if (c.loading) { el.innerHTML = `<div class="card empty">Searching…</div>`; return; }
+    if (c.loading) { el.innerHTML = `<div class="card empty">Searching the catalog…</div>`; return; }
     if (c.error) { el.innerHTML = `<div class="card err">${esc(c.error)}</div>`; return; }
-    if (!c.results.length) { el.innerHTML = `<div class="card empty">Nothing found. Try a shorter search, or another language code.</div>`; return; }
+    if (!c.results.length) { el.innerHTML = `<div class="card empty">Nothing found.<br>Try a shorter search, or another language code.</div>`; return; }
     const free = this._lib?.sources?.[0]?.free_bytes;
-    const downloading = this._lib?.downloads || {};
+    const downloads = this._lib?.downloads || {};
     el.innerHTML = `<div class="card">${c.results.map((r, i) => {
       const need = r.size_mb * 1e6 + FREE_SPACE_MARGIN;
       const tooBig = free != null && need > free;
-      const state = r.installed ? "Installed" : downloading[r.file] || this._busy[r.file] ? "Downloading…" : "Download";
-      return `<div class="row"><div class="grow">
-          <div class="title">${esc(r.title)} <span class="meta">· ${esc(r.file)}</span></div>
-          <div class="summary">${esc(r.summary)}</div>
-          <div class="meta">${r.size_mb >= 1000 ? (r.size_mb / 1000).toFixed(1) + " GB" : r.size_mb + " MB"} · updated ${esc(r.updated)}</div>
-          ${tooBig && !r.installed ? `<div class="warn">Needs about ${fmtBytes(need)}; only ${fmtBytes(free)} free in ${esc(this._lib.sources[0].path)}.</div>` : ""}
-        </div><button class="btn" data-dl="${i}" ${r.installed || tooBig || state !== "Download" ? "disabled" : ""}>${state}</button></div>`;
+      const p = downloads[r.file] || (this._busy[r.file] ? { bytes: 0, total: 0 } : null);
+      const fl = flavourOf(r.file);
+      let action;
+      if (r.installed) action = `<span class="badge ok">${icon("check", 14)}Installed</span>`;
+      else if (p) action = `<span class="pct" data-pct="${esc(r.file)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span>`;
+      else action = `<button class="btn" data-dl="${i}" ${tooBig ? "disabled" : ""}>${icon("download", 18)}Download</button>`;
+      return `<div class="item">${tile(r.title, 48)}<div class="body">
+          <div class="t">${esc(r.title)}</div>
+          <div class="d">${esc(r.summary)}</div>
+          <div class="m">${fl ? `<span class="badge">${esc(fl)}</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span><span>updated ${esc(r.updated)}</span><span>${esc(r.file)}</span></div>
+          ${p && !r.installed ? `<div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
+            <div class="m"><span data-label>${p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</span></div>` : ""}
+          ${tooBig && !r.installed && !p ? `<div class="warn">Needs about ${fmtBytes(need)}; only ${fmtBytes(free)} free in ${esc(this._lib.sources[0].path)}.</div>` : ""}
+        </div><div class="act">${action}</div></div>`;
     }).join("")}</div>`;
     el.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", () => this._download(c.results[b.dataset.dl])));
   }
 
   async _download(r) {
     this._busy[r.file] = true;
-    this._renderCatalogResults();
+    this._renderCatalogResults(); // shows "Starting…" on this row at once
     try {
       await this._ws({ type: "kiwix/download", url: r.url });
-      this._toast(`Downloading ${r.file}. Progress is on the Library tab.`);
+      if (this._lib) this._lib.downloads[r.file] = this._lib.downloads[r.file] || { bytes: 0, total: 0 };
     } catch (err) { this._toast(err.message, true); }
     delete this._busy[r.file];
-    await this._loadLibrary();
     this._renderCatalogResults();
   }
 
-  /* ---------- Read ---------- */
-  _renderRead() {
+  /* ---------- Read: shelf of books, optional search ---------- */
+  async _ensureSession() {
+    if (!this._session || Date.now() - this._session.at > SESSION_REFRESH_MS) {
+      const res = await this._ws({ type: "kiwix/reader_session" });
+      this._session = { base: res.base, at: Date.now() };
+    }
+    return this._session.base;
+  }
+
+  _renderShelf() {
+    const lib = this._lib;
     if (!this._shell) {
       this._view().innerHTML = `
-        <div class="card"><h2>Search your books</h2>
-          <form id="read-form"><input id="rq" placeholder="Search, for example photosynthesis" aria-label="Search your books"><button class="btn">Search</button></form>
-          ${this._lib && !this._lib.books.length ? `<div class="warn">No books installed yet. Download one from <b>Get content</b>.</div>` : ""}
-        </div><div id="hits"></div><div id="article"></div>`;
-      this._view().querySelector("#read-form").addEventListener("submit", (e) => { e.preventDefault(); this._search(this._view().querySelector("#rq").value.trim()); });
+        <div class="shelfbar">
+          <div class="searchbox">${icon("search")}
+            <input id="sq" placeholder="Search all your books (optional)" aria-label="Search all your books" autocomplete="off"></div>
+          <div class="seg" role="group" aria-label="View">${[["grid", "Grid"], ["list", "List"], ["flow", "Cover flow"]].map(([m, l]) =>
+            `<button data-mode="${m}" title="${l}" aria-label="${l}" aria-pressed="${this._mode === m}">${icon(m, 20)}</button>`).join("")}</div>
+        </div>
+        <div id="shelf"></div>`;
+      this._view().querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+        this._view().querySelectorAll("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+        this._setMode(b.dataset.mode);
+      }));
+      const input = this._view().querySelector("#sq");
+      input.addEventListener("input", () => {
+        clearTimeout(this._debounce);
+        this._debounce = setTimeout(() => this._shelfSearch(input.value.trim()), 250);
+      });
       this._shell = true;
     }
-    this._renderHits();
-    this._renderArticle();
+    const el = this._view().querySelector("#shelf");
+    if (!lib) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+    if (!lib.books.length) {
+      el.innerHTML = `<div class="card empty" style="margin-top:20px">Your shelf is empty.<br>Open <b>Get content</b> to download a book, then read it here.</div>`;
+      return;
+    }
+    if (this._shelfHits) {
+      el.innerHTML = `<div class="section-title">${this._shelfHits.length ? "Matches" : "No matches in your books"}</div>` +
+        (this._shelfHits.length ? `<div class="card" style="padding:8px">${this._shelfHits.map((h, i) => {
+          const b = lib.books.find((x) => x.id === h.book);
+          return `<button class="hit" data-hit="${i}">${b ? bookIcon(b, 28) : ""}<span class="t">${esc(h.title)}</span><span class="badge plain">${esc(b?.title || h.book)}</span></button>`;
+        }).join("")}</div>` : "");
+      el.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => {
+        const h = this._shelfHits[a.dataset.hit];
+        this._openBook(lib.books.find((x) => x.id === h.book), h.path);
+      }));
+      return;
+    }
+    this._renderBooks(el, lib.books);
   }
 
-  async _search(q) {
-    if (!q) return;
+  _setMode(mode) {
+    this._mode = mode;
+    try { localStorage.setItem("kiwix.shelfMode", mode); } catch { /* storage may be blocked */ }
+    this._renderShelf();
+  }
+
+  _renderBooks(el, books) {
+    const mode = this._mode;
+    const counts = (b) => `${(b.articles || b.entries).toLocaleString()} ${b.articles ? "articles" : "entries"}`;
+    const meta = (b) => `<span class="badge plain">${esc((b.language || "?").toUpperCase())}</span>
+      <span class="badge plain">${counts(b)}</span><span class="badge plain">${fmtBytes(b.size_bytes)}</span>`;
+    const open = (i) => this._openBook(books[i]);
+    if (mode === "flow") { this._renderFlow(el, books, meta, open); return; }
+    if (mode === "list") {
+      el.innerHTML = `<div class="section-title">Your books</div><div class="card" style="padding:6px 14px">${books.map((b, i) => `
+        <button class="hit" data-book="${i}" style="padding:12px 4px">${bookIcon(b, 44)}<div class="grow" style="min-width:0;flex:1">
+          <div class="t" style="white-space:normal;font-weight:500">${esc(b.title)}</div>
+          ${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}</div><div class="m" style="display:flex;gap:6px">${meta(b)}</div></button>`).join("")}</div>`;
+    } else {
+      el.innerHTML = `<div class="section-title">Your books</div><div class="grid">${books.map((b, i) => `
+        <button class="book" data-book="${i}">${bookIcon(b, 56)}<div class="body">
+          <div class="t">${esc(b.title)}</div>
+          ${b.description ? `<div class="d">${esc(b.description)}</div>` : ""}
+          <div class="m">${meta(b)}</div></div></button>`).join("")}</div>`;
+    }
+    el.querySelectorAll("[data-book]").forEach((b) => b.addEventListener("click", () => open(b.dataset.book)));
+  }
+
+  /** Cover flow: a 3D carousel. Paddles, arrow keys, wheel and clicking a side cover all move it. */
+  _renderFlow(el, books, meta, open) {
+    this._flow = Math.min(this._flow ?? 0, books.length - 1);
+    const cover = (b, i) => {
+      let h = 0;
+      for (const ch of b.title) h = (h * 31 + ch.charCodeAt(0)) % 360;
+      return `<div class="cover" data-i="${i}" style="--h:${h}" role="button" aria-label="${esc(b.title)}">
+        <div class="cv-art">${b.icon ? `<img src="${esc(b.icon)}" alt="" width="84" height="84">` : `<span>${esc((b.title.match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase())}</span>`}</div>
+        <div class="cv-title">${esc(b.title)}</div></div>`;
+    };
+    el.innerHTML = `<div class="flowwrap" tabindex="0" aria-label="Books, use the arrow keys to browse">
+        <button class="paddle l" aria-label="Previous book">${icon("chevl", 34)}</button>
+        <div class="stage">${books.map(cover).join("")}</div>
+        <button class="paddle r" aria-label="Next book">${icon("chevr", 34)}</button>
+      </div>
+      <div class="caption" id="caption"></div>`;
+    const covers = [...el.querySelectorAll(".cover")];
+    const caption = el.querySelector("#caption");
+    const apply = () => {
+      const n = books.length;
+      covers.forEach((c, i) => {
+        const d = i - this._flow, a = Math.abs(d);
+        c.style.transform = `translateX(${d * 170 + Math.sign(d) * (a ? 70 : 0)}px) translateZ(${-a * 140}px) rotateY(${Math.max(-1, Math.min(1, d)) * -55}deg)`;
+        c.style.zIndex = String(100 - a);
+        c.style.opacity = a > 3 ? "0" : String(1 - a * 0.18);
+        c.style.pointerEvents = a > 3 ? "none" : "auto";
+        c.classList.toggle("center", d === 0);
+      });
+      const b = books[this._flow];
+      caption.innerHTML = `<div class="ct">${esc(b.title)}</div>${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}
+        <div class="m" style="display:flex;gap:6px;justify-content:center;margin:10px 0 14px;flex-wrap:wrap">${meta(b)}</div>
+        <button class="btn" id="open">Open</button><div class="sub" style="margin-top:10px">${this._flow + 1} of ${n}</div>`;
+      caption.querySelector("#open").addEventListener("click", () => open(this._flow));
+      el.querySelector(".paddle.l").disabled = this._flow === 0;
+      el.querySelector(".paddle.r").disabled = this._flow === n - 1;
+    };
+    const go = (to) => { this._flow = Math.max(0, Math.min(books.length - 1, to)); apply(); };
+    covers.forEach((c) => c.addEventListener("click", () => (Number(c.dataset.i) === this._flow ? open(this._flow) : go(Number(c.dataset.i)))));
+    el.querySelector(".paddle.l").addEventListener("click", () => go(this._flow - 1));
+    el.querySelector(".paddle.r").addEventListener("click", () => go(this._flow + 1));
+    const wrap = el.querySelector(".flowwrap");
+    wrap.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { e.preventDefault(); go(this._flow - 1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); go(this._flow + 1); }
+      if (e.key === "Enter") open(this._flow);
+    });
+    let wheelLock = 0;
+    wrap.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaX) < Math.abs(e.deltaY) && !e.shiftKey) return; // keep normal vertical scrolling
+      e.preventDefault();
+      if (Date.now() - wheelLock > 160) { wheelLock = Date.now(); go(this._flow + Math.sign(e.deltaX || e.deltaY)); }
+    }, { passive: false });
+    apply();
+  }
+
+  async _shelfSearch(q) {
+    const seq = ++this._seq;
+    if (!q) { this._shelfHits = null; this._renderShelf(); return; }
     try {
-      this._hits = (await this._ws({ type: "kiwix/search", query: q })).hits;
-      this._article = null;
-      if (this._hits.length) await this._open(this._hits[0], true);
-    } catch (err) { this._toast(err.message, true); }
-    this._renderHits();
-    this._renderArticle();
+      const res = await this._ws({ type: "kiwix/search", query: q, limit: 20 });
+      if (seq !== this._seq) return; // a newer search is running
+      this._shelfHits = res.hits;
+    } catch (err) { this._toast(err.message, true); return; }
+    this._renderShelf();
   }
 
-  async _open(hit, quiet = false) {
+  /* ---------- Read: a book, shown as the book intends ---------- */
+  async _openBook(book, path = "") {
     try {
-      this._article = await this._ws({ type: "kiwix/article", book: hit.book, path: hit.path });
-    } catch (err) { if (!quiet) this._toast(err.message, true); }
-    this._renderArticle();
-    this.shadowRoot.querySelector("#article")?.scrollIntoView?.({ block: "nearest" });
+      const base = await this._ensureSession();
+      this._reader = { book, url: path ? entryUrl(base, book.id, path) : `${base}/${encodeURIComponent(book.id)}/` };
+    } catch (err) { this._toast(err.message, true); return; }
+    this._render();
   }
 
-  _renderHits() {
-    const el = this._view().querySelector("#hits");
-    if (!el || this._hits == null) return;
-    el.innerHTML = this._hits.length
-      ? `<div class="card"><h2>Matches</h2>${this._hits.map((h, i) => `<a class="hit" data-hit="${i}">${esc(h.title)} <small>${esc(h.book)}</small></a>`).join("")}</div>`
-      : `<div class="card empty">No matches in your books.</div>`;
-    el.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => this._open(this._hits[a.dataset.hit])));
-  }
-
-  _renderArticle() {
-    const el = this._view().querySelector("#article");
-    if (!el) return;
-    const a = this._article;
-    el.innerHTML = a
-      ? `<div class="card"><article><h2>${esc(a.title)}</h2><div class="meta" style="margin-bottom:12px">${esc(a.book)}</div>
-          ${a.text.split("\n").map((p) => `<p>${esc(p)}</p>`).join("")}
-          ${a.truncated ? `<div class="meta">Shortened. Open the full article in the Kiwix reader once the add-on is available.</div>` : ""}</article></div>`
-      : "";
+  _renderReader() {
+    const { book, url } = this._reader;
+    this._view().innerHTML = `
+      <div class="rbar">
+        <button class="iconbtn" id="back" title="All books" aria-label="Back to all books">${icon("back")}</button>
+        <div class="title">${bookIcon(book, 28)}<span>${esc(book.title)}</span></div>
+        <button class="iconbtn" id="home" title="Book home" aria-label="Book home page">${icon("home")}</button>
+        <div class="searchbox">${icon("search")}<input id="rq" placeholder="Search ${esc(book.title)}" aria-label="Search this book" autocomplete="off">
+          <div class="drop" id="drop" hidden></div></div>
+      </div>
+      <iframe class="page-frame" title="${esc(book.title)}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" src="${esc(url)}"></iframe>`;
+    const $ = (s) => this._view().querySelector(s);
+    $("#back").addEventListener("click", () => { this._reader = null; this._shelfHits = null; this._render(); });
+    $("#home").addEventListener("click", async () => {
+      $("iframe").src = `${await this._ensureSession()}/${encodeURIComponent(book.id)}/`;
+    });
+    const input = $("#rq"), drop = $("#drop");
+    const close = () => { drop.hidden = true; drop.innerHTML = ""; };
+    input.addEventListener("input", () => {
+      clearTimeout(this._debounce);
+      const q = input.value.trim();
+      if (!q) { close(); return; }
+      this._debounce = setTimeout(async () => {
+        const seq = ++this._seq;
+        try {
+          const { hits } = await this._ws({ type: "kiwix/search", query: q, book: book.id, limit: 10 });
+          if (seq !== this._seq) return;
+          drop.innerHTML = hits.length
+            ? hits.map((h, i) => `<button class="hit" data-i="${i}"><span class="t">${esc(h.title)}</span></button>`).join("")
+            : `<div class="empty" style="padding:12px">No matches</div>`;
+          drop.hidden = false;
+          drop.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", async () => {
+            $("iframe").src = entryUrl(await this._ensureSession(), book.id, hits[b.dataset.i].path);
+            input.value = "";
+            close();
+          }));
+        } catch (err) { this._toast(err.message, true); }
+      }, 220);
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { input.value = ""; close(); }
+      if (e.key === "Enter") { e.preventDefault(); drop.querySelector("[data-i]")?.click(); }
+    });
+    input.addEventListener("blur", () => setTimeout(close, 180));
   }
 }
 
