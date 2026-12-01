@@ -14,6 +14,8 @@ from urllib.parse import unquote, urlparse
 from aiohttp import ClientError, ClientSession, ClientTimeout
 from homeassistant.core import HomeAssistant
 
+from .const import USER_AGENT
+
 _LOGGER = logging.getLogger(__name__)
 
 CHUNK = 1 << 20
@@ -51,7 +53,7 @@ def _hash_file(path: str) -> str:
 
 async def _expected_sha256(session: ClientSession, url: str) -> str | None:
     try:
-        async with session.get(url + ".sha256", timeout=ClientTimeout(total=30)) as resp:
+        async with session.get(url + ".sha256", headers={"User-Agent": USER_AGENT}, timeout=ClientTimeout(total=30)) as resp:
             if resp.status != 200:
                 return None
             text = (await resp.content.read(4096)).decode("ascii", "replace")
@@ -81,7 +83,9 @@ async def async_download(
 
     for attempt in range(2):
         existing = await hass.async_add_executor_job(lambda: os.path.getsize(part) if os.path.exists(part) else 0)
-        headers = {"Range": f"bytes={existing}-"} if existing else {}
+        headers = {"User-Agent": USER_AGENT}
+        if existing:
+            headers["Range"] = f"bytes={existing}-"
         try:
             async with session.get(url, headers=headers, timeout=_TIMEOUT) as resp:
                 if resp.status == 416 and attempt == 0:  # stale partial file: start over

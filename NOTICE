@@ -1,0 +1,64 @@
+Kiwix for Home Assistant (kiwix-ha)
+===================================
+
+This is an independent, free and open-source community project. It is not made by,
+affiliated with or endorsed by Kiwix, the openZIM project, the Wikimedia Foundation or the
+Home Assistant project. Product and project names belong to their owners.
+
+This repository contains only the integration's own code. It does not contain, host or
+redistribute any Kiwix content. Users choose and download content files (ZIM files) directly
+from Kiwix's own servers onto their own machines.
+
+Licence of this project
+-----------------------
+GNU General Public License v3.0. See the LICENSE file. The GPL was chosen because the
+integration depends on python-libzim, which is GPL-licensed.
+
+Software this project relies on (installed or used at the user's end, not bundled here)
+---------------------------------------------------------------------------------------
+- python-libzim and libzim (openZIM) - read ZIM files. GPL.
+    https://github.com/openzim/python-libzim
+    https://github.com/openzim/libzim
+- Kiwix and its content catalog (OPDS) and download mirrors - where content comes from.
+    https://www.kiwix.org
+    https://library.kiwix.org
+    https://download.kiwix.org
+    Please follow Kiwix's own terms of use and download only what you need. Requests from
+    this integration identify themselves with a "kiwix-ha" User-Agent that links to this repo.
+- Home Assistant - the platform this runs inside. Apache License 2.0.
+    https://www.home-assistant.io
+
+The ZIM file format
+-------------------
+ZIM is an open file format maintained by the openZIM project.
+    https://wiki.openzim.org/wiki/ZIM_file_format
+
+Icons
+-----
+The small interface icons in the panel (download, delete, search, arrows, view switcher and
+similar) use shapes from the Material Design Icons set by Pictogrammers, whose icons derive
+largely from Google's Material icons (Apache License 2.0). See their licence page for the
+exact terms for each icon:
+    https://pictogrammers.com/docs/general/license/
+    https://github.com/Templarian/MaterialDesign
+The book illustrations shown in the panel come from inside each ZIM file and belong to
+that content's authors.
+
+Content licences
+----------------
+Each ZIM file carries its own licence, which usually appears in the pages themselves.
+- Wikipedia and most other Wikimedia projects: Creative Commons Attribution-ShareAlike (CC BY-SA)
+    https://creativecommons.org/licenses/by-sa/4.0/
+    https://en.wikipedia.org/wiki/Wikipedia:Text_of_the_Creative_Commons_Attribution-ShareAlike_4.0_International_License
+- Stack Exchange content: Creative Commons Attribution-ShareAlike, with attribution required.
+    https://stackoverflow.com/legal/terms-of-service
+- Other books (for example Project Gutenberg texts, iFixit guides, TED talks) have their own
+  terms. Check a book's licence before copying or sharing anything from it.
+Reading a book you downloaded for your own use is the intended use. If you republish or
+share material from a book, you must follow that book's licence, including attribution.
+
+Not professional advice
+-----------------------
+Books such as medical, legal or safety references are for general information only. Do not
+rely on them, or on a voice assistant reading them aloud, in an emergency or for professional
+decisions.

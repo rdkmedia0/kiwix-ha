@@ -48,6 +48,7 @@ async def test_catalog_marks_installed(hass_ws_client, aioclient_mock, lib: Path
     assert item["file"] == "planets_2026-12.zim" and item["installed"] is True
     assert item["size_mb"] == 297 and item["url"].endswith(".zim")
     assert aioclient_mock.mock_calls[0][1].query["lang"] == "eng"
+    assert "kiwix-ha" in aioclient_mock.mock_calls[0][3]["User-Agent"]
 
 
 async def test_catalog_failure_is_a_readable_error(hass_ws_client, aioclient_mock, lib: Path) -> None:

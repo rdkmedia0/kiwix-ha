@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from aiohttp import ClientSession, ClientTimeout
 
+from .const import USER_AGENT
+
 CATALOG_URL = "https://opds.library.kiwix.org/catalog/v2/entries"
 MAX_FEED_BYTES = 2_000_000
 _ATOM = "{http://www.w3.org/2005/Atom}"
@@ -58,7 +60,8 @@ async def async_search_catalog(
     params = {"q": query, "count": str(count)}
     if lang:
         params["lang"] = lang
-    async with session.get(CATALOG_URL, params=params, timeout=ClientTimeout(total=30)) as resp:
+    headers = {"User-Agent": USER_AGENT}
+    async with session.get(CATALOG_URL, params=params, headers=headers, timeout=ClientTimeout(total=30)) as resp:
         resp.raise_for_status()
         body = await resp.content.read(MAX_FEED_BYTES + 1)
     if len(body) > MAX_FEED_BYTES:

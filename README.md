@@ -31,7 +31,8 @@ This is an independent community project. It is **not made by, affiliated with o
 - **No content is included or redistributed.** The integration downloads ZIM files you choose, directly from the Kiwix catalog and its mirrors, onto your own Home Assistant machine.
 - **Each ZIM has its own licence.** Wikipedia and Stack Exchange material is generally CC BY-SA, which requires credit and share-alike when you redistribute it; other books differ. The pages keep their original attribution. Check a book's licence before sharing it with anyone.
 - **Not professional advice.** Medical, legal and safety books (for example WikiMed) are reference material only. Do not rely on them, or on a voice assistant reading them, in an emergency.
-- Downloads use Kiwix's mirrors. Please download only what you need.
+- Downloads use Kiwix's mirrors. Please download only what you need. Requests identify themselves as `kiwix-ha` and link to this repo.
+- Credits, links to the software and content this relies on, and icon attribution are in [NOTICE](NOTICE). Learn more about the project the content comes from at [kiwix.org](https://www.kiwix.org) and the file format at [openZIM](https://wiki.openzim.org/wiki/ZIM_file_format).
 
 ## Licence
 

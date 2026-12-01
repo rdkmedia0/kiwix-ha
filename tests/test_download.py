@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.kiwix.catalog import parse_feed
-from custom_components.kiwix.const import CONF_SOURCES, DOMAIN
+from custom_components.kiwix.const import CONF_SOURCES, DOMAIN, USER_AGENT
 from custom_components.kiwix.downloader import DownloadError, async_download, filename_from_url
 
 from .test_library import MERCURY, _make_zim
@@ -91,7 +91,10 @@ async def test_download_resumes_partial(hass: HomeAssistant, aioclient_mock, tmp
     (tmp_path / "planets_2026-12.zim.part").write_bytes(payload[:300_000])
     final = await async_download(hass, async_get_clientsession(hass), URL, str(tmp_path))
     assert Path(final).read_bytes() == payload
-    assert aioclient_mock.mock_calls[0][3] == {"Range": "bytes=300000-"}
+    assert aioclient_mock.mock_calls[0][3]["Range"] == "bytes=300000-"
+    # every request to Kiwix's servers names this project
+    assert all("kiwix-ha" in call[3]["User-Agent"] for call in aioclient_mock.mock_calls)
+    assert all(call[3]["User-Agent"] == USER_AGENT for call in aioclient_mock.mock_calls)
 
 
 async def test_download_checksum_mismatch_deletes_partial(hass: HomeAssistant, aioclient_mock, tmp_path: Path, payload: bytes) -> None:
