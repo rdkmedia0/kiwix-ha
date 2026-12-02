@@ -87,6 +87,32 @@ def open_external_links_in_new_tab(html: bytes) -> bytes:
     return _ANCHOR.sub(fix, text).encode("utf-8")
 
 
+_NOJS_BODY = re.compile(r"""<body\b[^>]*\bclass\s*=\s*["'][^"']*\bnojs\b""", re.IGNORECASE)
+# Some pages (the front page of the Wikipedia "top" books, for one) are laid out by a script and fall back to
+# two fixed-height columns with the overflow hidden, so everything past the first few tiles sits out of reach.
+# Scripts are blocked here on purpose, so give such pages a plain, scrollable layout instead.
+NOJS_LAYOUT_FIX = (
+    "<style>body.nojs{display:block!important;height:auto!important}"
+    "body.nojs #container{position:static!important;display:block!important;height:auto!important;overflow:visible!important}"
+    "body.nojs #content{column-count:auto!important;height:auto!important;overflow:visible!important;display:grid!important;"
+    "grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px;align-items:start}"
+    "body.nojs #content .item{width:auto!important}</style>"
+)
+
+
+def make_script_free_layout_usable(html: bytes) -> bytes:
+    """Add a stylesheet to pages that are meant to be arranged by a script, so none of their content is clipped."""
+    try:
+        text = html.decode("utf-8")
+    except UnicodeDecodeError:
+        return html
+    if not _NOJS_BODY.search(text):
+        return html
+    head_end = re.search(r"</head\s*>", text, re.IGNORECASE)
+    at = head_end.start() if head_end else 0
+    return (text[:at] + NOJS_LAYOUT_FIX + text[at:]).encode("utf-8")
+
+
 def _wants_a_page(request: web.Request, path: str) -> bool:
     """True for a link the reader followed, false for a missing image or stylesheet."""
     if request.headers.get("Sec-Fetch-Dest") in ("iframe", "document", "frame"):
@@ -163,7 +189,7 @@ class KiwixContentView(HomeAssistantView):
             return web.Response(status=302, headers={**SECURITY_HEADERS, "Location": target})
         body, ctype = resource.content, resource.mimetype
         if ctype.startswith("text/html"):
-            body = open_external_links_in_new_tab(body)
+            body = make_script_free_layout_usable(open_external_links_in_new_tab(body))
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
             ctype += "; charset=utf-8"
         return web.Response(body=body, headers={**SECURITY_HEADERS, "Content-Type": ctype})

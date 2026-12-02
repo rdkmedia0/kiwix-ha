@@ -199,3 +199,25 @@ async def test_shelf_data_has_description_icon_and_main_page(hass_ws_client, boo
     (b,) = (await ws.receive_json())["result"]["books"]
     assert b["description"] == "d" and b["main_path"] == "Mercury"
     assert b["icon"].startswith("data:image/png;base64,")
+
+
+GALLERY = (
+    '<html><head><title>Home</title></head><body class="page-list-home mw-body-content nojs"><div id="container">'
+    '<div id="content"><a class="item" href="Venus"><figure><img loading="lazy" src="x.png"></figure></a></div></div></body></html>'
+)
+
+
+def test_a_page_meant_to_be_laid_out_by_a_script_gets_a_layout_that_shows_everything() -> None:
+    from custom_components.kiwix.content_view import NOJS_LAYOUT_FIX, make_script_free_layout_usable
+
+    fixed = make_script_free_layout_usable(GALLERY.encode()).decode()
+    assert NOJS_LAYOUT_FIX in fixed and fixed.index(NOJS_LAYOUT_FIX) < fixed.index("</head>")
+    assert "overflow:visible" in NOJS_LAYOUT_FIX and "column-count:auto" in NOJS_LAYOUT_FIX
+
+
+@pytest.mark.parametrize("page", ["<html><body><p>plain</p></body></html>", '<html><head></head><body class="nojsx">a</body></html>', "<p>fragment</p>"])
+def test_ordinary_pages_are_left_alone(page: str) -> None:
+    from custom_components.kiwix.content_view import make_script_free_layout_usable
+
+    assert make_script_free_layout_usable(page.encode()) == page.encode()
+    assert make_script_free_layout_usable(b"\xff\xfe binary") == b"\xff\xfe binary"
