@@ -24,8 +24,8 @@ Offline reference library for Home Assistant: a HACS integration that reads Kiwi
 
 ## Decisions already made (don't reopen without the user)
 
-- **A HACS integration is the product.** The add-on is optional and only adds kiwix-serve (full reader) and llama.cpp's `llama-server` (local model). Everything must work without the add-on.
-- **No model runs inside HA's Python process.** Models run in the add-on (or a user's own Ollama/llama.cpp server).
+- **A HACS integration is the product. There is NO add-on (owner decision, 2026-12-02):** a model-server add-on would only save people installing Ollama or a llama.cpp server, which they can already plug into Assist; the add-on, kiwix-serve and a bundled model are dropped. The HANDOVER.md add-on sections are historical.
+- **No model runs inside HA's Python process, and none ships with us.** A person runs their own Ollama or llama.cpp server (local is the design) and uses HA's official integration for it with our `Kiwix library` tool set. Access to the books is: the panel (search, reader), voice lookup (opening of the best article, no AI) and an AI assistant's tools.
 - **Three answer tiers with automatic fallback:** Tier 0 = HA's default assistant speaks the article's opening sentences (no model); Tier 1 = a 1–2B model summarises text the integration retrieved; Tier 2 = a 4B tool-calling model used by an HA AI assistant via `kiwix__*` tools.
 - **Never depend on cloud AI.** The whole point is working during an outage.
 - **Library sources are optional and can be several**, picked from auto-listed mounts under `/media` and `/share`; remote kiwix-serve URLs are allowed too. `/config` is never offered. Setup shows a note on adding USB or network storage in HA when nothing suitable is mounted.
@@ -42,10 +42,9 @@ Offline reference library for Home Assistant: a HACS integration that reads Kiwi
 
 ## Open questions for the user
 
-- Project name and who owns the GitHub repos (integration and add-on).
+- Project name and who owns the GitHub repo.
 - Minimum supported HA version.
 - Which ZIM sets to recommend as "outage packs", and in which languages.
-- Whether the add-on downloads models from a built-in list or only uses files the user supplies.
 
 ## Environment
 

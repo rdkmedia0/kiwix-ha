@@ -1,5 +1,7 @@
 # Kiwix for Home Assistant – Build Handover Plan
 
+> **2026-12-02 update:** the add-on (kiwix-serve and a bundled llama.cpp model) was dropped by the owner. The integration is the whole product; people use their own Ollama or llama.cpp server with HA's official integration and the `Kiwix library` tool set. The add-on, Tier 1 and Phase 4 sections below are historical. The shared Claude Doc copy has not been updated.
+
 As of 2026-12-01. Shareable version: https://claude.ai/artifact/7NTyAtu6u7b9HGGLn6afKq
 
 Build a HACS integration that downloads Kiwix ZIM archives, shows them in a Home Assistant panel and lets HA's assistant look up and summarise their content fully offline. An optional add-on bundles kiwix-serve and a small local model.
