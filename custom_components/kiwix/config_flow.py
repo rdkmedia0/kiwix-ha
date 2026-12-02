@@ -15,7 +15,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from .const import CONF_SOURCES, DOMAIN
+from .const import CONF_SOURCES, CONF_VOICE, DOMAIN
 from .storage import default_source, ensure_default_source, is_allowed, label, list_mounts
 
 SOURCES_HELP = (
@@ -26,7 +26,7 @@ SOURCES_HELP = (
 )
 
 
-async def _sources_schema(hass: HomeAssistant, current: list[str]) -> vol.Schema:
+async def _sources_schema(hass: HomeAssistant, current: list[str], voice: bool = True) -> vol.Schema:
     await hass.async_add_executor_job(ensure_default_source)
     mounts = await hass.async_add_executor_job(list_mounts)
     default = default_source()
@@ -46,7 +46,8 @@ async def _sources_schema(hass: HomeAssistant, current: list[str]) -> vol.Schema
                 SelectSelectorConfig(
                     options=options, multiple=True, custom_value=True, mode=SelectSelectorMode.DROPDOWN
                 )
-            )
+            ),
+            vol.Required(CONF_VOICE, default=voice): bool,
         }
     )
 
@@ -77,10 +78,14 @@ class KiwixConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             sources, errors = _validate(user_input[CONF_SOURCES])
             if not errors:
-                return self.async_create_entry(title="Kiwix", data={}, options={CONF_SOURCES: sources})
+                return self.async_create_entry(
+                    title="Kiwix", data={}, options={CONF_SOURCES: sources, CONF_VOICE: user_input.get(CONF_VOICE, True)}
+                )
         return self.async_show_form(
             step_id="user",
-            data_schema=await _sources_schema(self.hass, (user_input or {}).get(CONF_SOURCES, [])),
+            data_schema=await _sources_schema(
+                self.hass, (user_input or {}).get(CONF_SOURCES, []), (user_input or {}).get(CONF_VOICE, True)
+            ),
             errors=errors,
             description_placeholders={"sources_help": SOURCES_HELP},
         )
@@ -94,11 +99,11 @@ class KiwixOptionsFlow(OptionsFlow):
         if user_input is not None:
             sources, errors = _validate(user_input[CONF_SOURCES])
             if not errors:
-                return self.async_create_entry(data={CONF_SOURCES: sources})
+                return self.async_create_entry(data={CONF_SOURCES: sources, CONF_VOICE: user_input.get(CONF_VOICE, True)})
         current = (user_input or self.config_entry.options).get(CONF_SOURCES, [])
         return self.async_show_form(
             step_id="init",
-            data_schema=await _sources_schema(self.hass, current),
+            data_schema=await _sources_schema(self.hass, current, self.config_entry.options.get(CONF_VOICE, True) if user_input is None else user_input.get(CONF_VOICE, True)),
             errors=errors,
             description_placeholders={"sources_help": SOURCES_HELP},
         )

@@ -15,7 +15,7 @@ from homeassistant.util.yaml import load_yaml
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kiwix import voice
-from custom_components.kiwix.const import CONF_SOURCES, DOMAIN
+from custom_components.kiwix.const import CONF_SOURCES, CONF_VOICE, DOMAIN
 
 from .test_library import MERCURY, _make_zim
 
@@ -92,7 +92,7 @@ async def library(hass: HomeAssistant, tmp_path: Path):
     folder.mkdir()
     _make_zim(folder, "planets", {"Mercury": MERCURY, "Venus": "<p>Venus is the second planet from the Sun.</p>"})
     hass.config.config_dir = str(tmp_path)  # blueprints are looked up under the config directory
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(folder)]})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(folder)], CONF_VOICE: False})  # the blueprints are tested on their own
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

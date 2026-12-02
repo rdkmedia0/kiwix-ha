@@ -14,6 +14,7 @@ from . import manager, pack_manager, updates, voice
 from .backend import LibzimBackend
 from .const import (
     CONF_SOURCES,
+    CONF_VOICE,
     DEFAULT_SENTENCES,
     DOMAIN,
     SERVICE_DELETE,
@@ -118,6 +119,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: KiwixConfigEntry) -> boo
     books = await backend.async_rescan()
     _LOGGER.info("Kiwix loaded with %d book(s)", len(books))
     entry.runtime_data = KiwixData(backend, sources)
+    voice_on = entry.options.get(CONF_VOICE, True)
+    hass.data["kiwix_voice_enabled"] = voice_on
+    if voice_on:
+        sentences = await hass.async_add_executor_job(voice.load_sentences)
+        entry.async_on_unload(voice.async_register_voice(hass, True, sentences))
     entry.async_on_unload(entry.add_update_listener(_reload_on_options))
     await async_register_panel(hass)
     entry.async_create_background_task(hass, pack_manager.resume_pack(hass, entry), "kiwix pack resume")

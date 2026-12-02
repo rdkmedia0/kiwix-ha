@@ -4,7 +4,8 @@
       "user": {
         "title": "Kiwix library",
         "description": "{sources_help}",
-        "data": { "sources": "Library folders" }
+        "data": { "sources": "Library folders", "voice": "Answer \"look up ...\" by voice" },
+        "data_description": { "voice": "Lets your voice assistants answer things like \"look up Mercury\" from your offline books. Needs no automation or other setup. Turn off to remove it." }
       }
     },
     "error": {
@@ -18,7 +19,8 @@
       "init": {
         "title": "Kiwix library",
         "description": "{sources_help}",
-        "data": { "sources": "Library folders" }
+        "data": { "sources": "Library folders", "voice": "Answer \"look up ...\" by voice" },
+        "data_description": { "voice": "Lets your voice assistants answer things like \"look up Mercury\" from your offline books. Needs no automation or other setup. Turn off to remove it." }
       }
     },
     "error": {

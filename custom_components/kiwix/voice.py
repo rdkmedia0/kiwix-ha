@@ -1,4 +1,5 @@
-"""Voice: the "look up X" blueprints, one per language, and putting them where Home Assistant looks.
+"""Voice: "look up X" built in (sentences registered with Assist at setup, on by default, one switch in the
+options), plus the same phrases as optional blueprints for people who want to edit them.
 
 A Home Assistant integration cannot ship blueprints by itself, so on request (an action or the panel
 button) the files are copied into <config>/blueprints/automation/kiwix/. Nothing is written until then.
@@ -6,12 +7,20 @@ button) the files are copied into <config>/blueprints/automation/kiwix/. Nothing
 
 from __future__ import annotations
 
+import json
+import logging
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+
+from .const import DEFAULT_SENTENCES
+
+_LOGGER = logging.getLogger(__name__)
+SENTENCES_FILE = Path(__file__).parent / "voice_sentences.json"
 
 BLUEPRINT_DIR = Path(__file__).parent / "blueprints"
 
@@ -99,6 +108,7 @@ async def async_status(hass: HomeAssistant) -> dict[str, Any]:
     installed = await hass.async_add_executor_job(_installed, _target(hass))
     return {
         "default": default_language(hass),
+        "enabled": hass.data.get("kiwix_voice_enabled", False),
         "languages": [
             {"id": code, "title": name, "installed": code in installed, "path": blueprint_path(code), "example": EXAMPLES[code]}
             for code, name in LANGUAGES.items()
@@ -112,3 +122,68 @@ async def async_install(hass: HomeAssistant, languages: list[str]) -> dict[str, 
         raise ServiceValidationError(f"Choose from: {', '.join(LANGUAGES)}" + (f" (not {', '.join(unknown)})" if unknown else ""))
     await hass.async_add_executor_job(_install, _target(hass), languages)
     return {"installed": [{"language": lang, "path": blueprint_path(lang)} for lang in languages]}
+
+
+# ---------- built in: no blueprint, no automation ----------
+# The same sentence triggers an automation would register, registered by the integration itself, so
+# "look up Mercury" works as soon as Kiwix is set up. It can be turned off in the integration's options.
+
+
+def load_sentences() -> dict[str, dict[str, Any]]:
+    """Phrases and replies per language (blocking; read once at setup in a worker thread)."""
+    return json.loads(SENTENCES_FILE.read_text(encoding="utf-8"))
+
+
+def build_reply(result: dict[str, Any], query: str, texts: dict[str, Any]) -> str:
+    """The sentence to speak for a lookup result, in the language of `texts`."""
+    if result["found"]:
+        spoken = result["spoken"]
+        title = result.get("spoken_title") or result["title"]
+        # name the article unless the answer already does
+        return spoken if result["title"].lower() in spoken.lower() else f"{title}. {spoken}"
+    if result["alternatives"]:
+        return texts["did_you_mean"].format(query=query, options=f" {texts['or']} ".join(result["alternatives"][:2]))
+    return texts["not_found"].format(query=query)
+
+
+def async_register_voice(hass: HomeAssistant, enabled: bool, sentences: dict[str, dict[str, Any]]) -> Callable[[], None]:
+    """Register the "look up X" sentences with Home Assistant's conversation agent. Returns the undo function."""
+    from . import manager  # noqa: PLC0415 - manager imports this package's backend; keep import order simple
+
+    if not enabled:
+        return lambda: None
+    try:
+        from homeassistant.components.conversation.agent_manager import get_agent_manager  # noqa: PLC0415
+
+        agent = get_agent_manager(hass)
+    except Exception:  # noqa: BLE001 - Assist not loaded or its internals moved: voice is optional, never break setup
+        _LOGGER.warning("Voice lookup is on, but Home Assistant's Assist is not available, so it is skipped")
+        return lambda: None
+
+    def make(texts: dict[str, Any]):
+        async def answer(user_input: Any, result: Any) -> str | None:
+            entity = result.entities.get("query")
+            query = str(entity.value if entity and entity.value else "").strip()
+            if not query:
+                return None
+            try:
+                found = await manager.lookup(hass, query, None, DEFAULT_SENTENCES)
+            except Exception:  # noqa: BLE001 - say so rather than stay silent
+                _LOGGER.exception("Voice lookup of %s failed", query)
+                return None
+            return build_reply(found, query, texts)
+
+        return answer
+
+    undo = []
+    for language, texts in sentences.items():
+        try:
+            undo.append(agent.register_trigger(sentences=texts["phrases"], trigger_callback=make(texts)))
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Could not register the %s voice phrases", language)
+
+    def remove() -> None:
+        for unregister in undo:
+            unregister()
+
+    return remove

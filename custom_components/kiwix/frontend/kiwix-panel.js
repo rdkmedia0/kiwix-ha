@@ -581,49 +581,19 @@ class KiwixPanel extends HTMLElement {
     if (this._tab === "library" && !this._reader) this._renderVoice();
   }
 
-  /** The automation made from a language's blueprint, if there is one (it has the id kiwix_lookup_<language>). */
-  _voiceAutomation(lang) {
-    return Object.values(this._hass.states).find((s) => s.entity_id.startsWith("automation.") && s.attributes.id === `kiwix_lookup_${lang}`);
-  }
-
   _renderVoice() {
     const el = this._view()?.querySelector("#voice");
     const v = this._voice;
     if (!el || !v) { if (el) el.innerHTML = ""; return; }
-    const lang = v.languages.find((l) => l.id === this._voiceLang) || v.languages[0];
-    const existing = this._voiceAutomation(lang.id);
+    const lang = v.languages.find((l) => l.id === v.default) || v.languages[0];
     el.innerHTML = `<div class="card"><h2>Ask by voice</h2>
-      <div class="sub" style="margin-bottom:12px">Say “<b>${esc(lang.example)}</b>” to your Home Assistant voice assistant and hear the opening of the best
-        matching article from your library. It works offline and needs no AI model. It finds topics, not answers, and your books need to be in the language you speak.</div>
-      <div class="packhead"><label for="vlang">Language</label>
-        <select id="vlang">${v.languages.map((l) => `<option value="${esc(l.id)}" ${l.id === lang.id ? "selected" : ""}>${esc(l.title)}${this._voiceAutomation(l.id) ? " ✓" : ""}</option>`).join("")}</select>
-        ${existing ? `<span class="badge ok">${icon("check", 14)}Added</span> <a href="/config/automation/edit/kiwix_lookup_${esc(lang.id)}">Change the phrases</a>`
-                   : `<button class="btn" id="vadd">Add voice command</button>`}</div>
-      ${lang.id !== "en" ? `<div class="notice">${icon("info", 18)}<span>The phrases and replies in this language were written without review by native speakers. You can edit them in the automation.</span></div>` : ""}
+      ${v.enabled
+        ? `<div class="sub">Already on, nothing to set up. Say “<b>${esc(lang.example)}</b>” to your Home Assistant voice assistant and hear the opening of the best
+            matching article from your library. It works offline and needs no AI model. It finds topics, not answers, and your books need to be in the language you speak.
+            Available in ${v.languages.map((l) => esc(l.title)).join(", ")}. To turn it off: Settings, Devices &amp; services, Kiwix, Configure.</div>
+          ${lang.id !== "en" ? `<div class="notice">${icon("info", 18)}<span>The phrases and replies in this language were written without review by native speakers.</span></div>` : ""}`
+        : `<div class="sub">Voice lookup is turned off. To use it, open Settings, Devices &amp; services, Kiwix, Configure, and switch on <b>Answer “look up …” by voice</b>.</div>`}
     </div>`;
-    el.querySelector("#vlang").addEventListener("change", (e) => { this._voiceLang = e.target.value; this._renderVoice(); });
-    el.querySelector("#vadd")?.addEventListener("click", () => this._addVoice(lang));
-  }
-
-  async _addVoice(lang) {
-    const ok = await this._confirm({
-      title: `Add the ${lang.title} voice command?`,
-      body: `<p>This adds a blueprint and creates one automation, <b>Kiwix: ${esc(lang.title)} look up</b>, so your voice assistant can answer
-             “<b>${esc(lang.example)}</b>”.</p>
-             <p>You can change its phrases or delete it any time under <b>Settings, Automations</b>.</p>`,
-      ok: "Add",
-    });
-    if (!ok) return;
-    try {
-      await this._ws({ type: "kiwix/voice_install", languages: [lang.id] });
-      await this._hass.callApi("POST", `config/automation/config/kiwix_lookup_${lang.id}`, {
-        alias: `Kiwix: ${lang.title} look up`,
-        description: "Answers “look up …” from your offline Kiwix library. Created by the Kiwix panel from a blueprint.",
-        use_blueprint: { path: lang.path, input: {} },
-      });
-      this._toast(`Added. Try saying: “${lang.example}”`);
-    } catch (err) { this._toast(err.body?.message || err.message || "Could not add the voice command", true); }
-    await this._loadVoice();
   }
 
   _renderStorage() {

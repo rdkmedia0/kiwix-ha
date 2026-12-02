@@ -3,6 +3,7 @@
 DOMAIN = "kiwix"
 
 CONF_SOURCES = "sources"
+CONF_VOICE = "voice"  # answer "look up X" by voice, no setup needed
 
 # Sent with every request to Kiwix's servers so they can see who is calling and where to reach us.
 USER_AGENT = "kiwix-ha (unofficial Home Assistant integration; +https://github.com/rdkmedia0/kiwix-ha)"
