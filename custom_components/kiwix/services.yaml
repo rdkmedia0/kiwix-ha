@@ -76,4 +76,10 @@ download_pack:
           options:
             - us
             - uk
-            - other
+            - otherupdate_book:
+  fields:
+    book:
+      required: true
+      example: wikipedia_en_medicine_mini_2026-10
+      selector:
+        text:

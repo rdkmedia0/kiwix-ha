@@ -9,7 +9,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import manager, pack_manager, packs
+from . import manager, pack_manager, packs, updates
 from .const import READER_TOKEN_TTL
 from .content_view import KiwixContentView, mint_token
 from .text import clean_query, html_to_text
@@ -25,7 +25,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     hass.data[_REGISTERED] = True
     for command in (
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
-        ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check,
+        ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -168,6 +168,26 @@ def ws_pack_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 def ws_pack_start(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Download the books of these packs that are not already covered, one at a time."""
     _run(hass, connection, msg, pack_manager.start_pack(hass, msg["packs"], msg.get("region"), msg["include"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/updates"})
+@callback
+def ws_updates(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """For each installed book: is there a newer version in the Kiwix catalog?"""
+
+    async def run() -> dict[str, Any]:
+        return {"books": await updates.check_updates(hass)}
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/update_book", vol.Required("book"): str})
+@callback
+def ws_update_book(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Download the newer version of one book, then remove the old copy."""
+    _run(hass, connection, msg, updates.start_update(hass, msg["book"]))
 
 
 @websocket_api.require_admin

@@ -21,6 +21,7 @@ const ICON = {
   search: "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   fwd: "M4,11V13H16L10.5,18.5L11.92,19.92L19.84,12L11.92,4.08L10.5,5.5L16,11H4Z",
+  refresh: "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z",
   info: "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z",
   home: "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z",
   check: "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,16.5L6.5,12L7.91,10.59L11,13.67L16.59,8.09L18,9.5L11,16.5Z",
@@ -191,6 +192,32 @@ const STYLE = `
   .packrun .bar { margin: 8px 0 4px; } .bar.thin { height: 5px; }
   .packrun .btn { margin-top: 12px; }
   .linkres { margin-top: 14px; padding: 14px; border: 1px solid var(--divider-color); border-radius: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  .bookwrap { position: relative; display: flex; }
+  .bookwrap .book { flex: 1; min-width: 0; padding-right: 84px; }  /* leaves room for the two icons */
+  .bookwrap > .bookact { position: absolute; top: 8px; right: 8px; }
+  .bookact { display: inline-flex; gap: 2px; flex: none; }
+  .act { color: var(--secondary-text-color); position: relative; }
+  .act:hover:not(:disabled) { background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .act:disabled { opacity: .35; cursor: default; }
+  .act.can { color: var(--primary-color); }
+  .act.danger:hover:not(:disabled) { color: var(--error-color, #db4437); background: color-mix(in srgb, var(--error-color, #db4437) 12%, transparent); }
+  .act .dot { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--primary-color);
+              box-shadow: 0 0 0 2px var(--card-background-color); }
+  .act.busy { opacity: 1; color: var(--primary-color); }
+  .act.busy svg { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .listrow { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--divider-color); }
+  .listrow:first-child { border-top: 0; }
+  .listrow .hit { border-top: 0; flex: 1; min-width: 0; }
+  .flowact { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .dialog { background: var(--card-background-color); color: var(--primary-text-color); border-radius: 16px; max-width: 460px; width: 100%;
+            padding: 22px 22px 18px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  .dialog h2 { margin: 0 0 10px; font-size: 18px; font-weight: 500; line-height: 1.3; }
+  .dlg-body p { margin: 0 0 10px; line-height: 1.5; font-size: 14px; color: var(--primary-text-color); }
+  .dlg-body code { background: var(--secondary-background-color); border-radius: 6px; padding: 1px 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .dlg-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  .btn.danger { background: var(--error-color, #db4437); }
   .shelfbar { display: flex; align-items: center; gap: 12px; max-width: 760px; margin: 0 auto 6px; }
   .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 22px; overflow: hidden; flex: none; background: var(--card-background-color); }
   .seg button { background: none; border: 0; color: var(--secondary-text-color); padding: 9px 12px; cursor: pointer; display: inline-flex; }
@@ -284,7 +311,7 @@ class KiwixPanel extends HTMLElement {
     if (this._started) return;
     this._started = true;
     this._build();
-    for (const evt of ["kiwix_download_progress", "kiwix_download_finished", "kiwix_pack_progress", "kiwix_pack_finished"]) {
+    for (const evt of ["kiwix_download_progress", "kiwix_download_finished", "kiwix_pack_progress", "kiwix_pack_finished", "kiwix_update_finished"]) {
       this._hass.connection
         .subscribeEvents((e) => this._onEvent(e), evt)
         .then((u) => (this._started ? this._unsubs.push(u) : u()));
@@ -298,9 +325,8 @@ class KiwixPanel extends HTMLElement {
       <nav>
         <button data-tab="library">Library</button>
         <button data-tab="get">Get content</button>
-        <button data-tab="read">Read</button>
       </nav>
-      <main id="main"></main><div id="toast"></div>`;
+      <main id="main"></main><div id="toast"></div><div id="dialog"></div>`;
     this.shadowRoot.querySelector("button.menu").addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
     this.shadowRoot.querySelectorAll("nav button").forEach((b) =>
@@ -324,6 +350,11 @@ class KiwixPanel extends HTMLElement {
     } catch (err) {
       this._toast(err.message || "Could not load the library", true);
     }
+    // A book that was deleted or replaced by an update cannot stay open.
+    if (this._reader && this._lib && !this._lib.books.some((b) => b.id === this._reader.book.id)) this._reader = null;
+    // New or removed books change what can be updated, so look again (and only then).
+    const sig = (this._lib?.books || []).map((b) => b.id).join("|");
+    if (this._lib && sig !== this._booksSig) { this._booksSig = sig; this._loadUpdates(); }
     this._render();
   }
 
@@ -341,13 +372,24 @@ class KiwixPanel extends HTMLElement {
       this._loadPlan();
       return;
     }
+    if (e.event_type === "kiwix_update_finished") {
+      if (this._lib?.updating) delete this._lib.updating[d.book];
+      this._booksSig = null; // force a fresh look at what can be updated
+      this._loadLibrary().then(() => {
+        // name the book as it is now: an update can bring a new title along with it
+        const now = this._lib?.books.find((x) => x.file === d.file);
+        this._toast(d.ok ? `${now ? now.title : "The book"} was updated${d.error ? `. ${d.error}` : ""}` : d.error, !d.ok);
+      });
+      return;
+    }
     if (e.event_type === "kiwix_download_progress") {
       if (this._lib) this._lib.downloads[d.file] = { bytes: d.bytes, total: d.total };
       this._updateProgress();
       return;
     }
     if (this._lib) delete this._lib.downloads[d.file];
-    if (!this._lib?.pack) this._toast(d.ok ? `${d.file} is ready to read` : `Download failed: ${d.error}`, !d.ok);
+    const isUpdate = Object.values(this._lib?.updating || {}).some((u) => u.file === d.file);
+    if (!this._lib?.pack && !isUpdate) this._toast(d.ok ? `${d.file} is ready to read` : `Download failed: ${d.error}`, !d.ok);
     if (d.ok && this._catalog) this._catalog.results.forEach((r) => { if (r.file === d.file) r.installed = true; });
     this._loadLibrary();
   }
@@ -382,7 +424,7 @@ class KiwixPanel extends HTMLElement {
     if (!this._built) return;
     this.shadowRoot.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === this._tab));
     const main = this.shadowRoot.querySelector("#main");
-    const mode = this._tab === "read" && this._reader ? "reader" : this._tab;
+    const mode = this._tab === "library" && this._reader ? "reader" : this._tab;
     // Re-rendering a tab would wipe a half-typed search, so only rebuild when the view itself changes.
     if (main.dataset.view !== mode) {
       main.dataset.view = mode;
@@ -390,49 +432,137 @@ class KiwixPanel extends HTMLElement {
       main.innerHTML = mode === "reader" ? `<div class="reader" id="view"></div>` : `<div class="page" id="view"></div>`;
       this._shell = false;
     }
-    ({ library: () => this._renderLibrary(), get: () => this._renderGet(), read: () => this._renderShelf(), reader: () => this._renderReader() })[mode]();
+    ({ library: () => this._renderShelf(), get: () => this._renderGet(), reader: () => this._renderReader() })[mode]();
   }
 
   _view() { return this.shadowRoot.querySelector("#view"); }
 
-  /* ---------- Library ---------- */
-  _renderLibrary() {
-    const lib = this._lib;
-    if (!lib) { this._view().innerHTML = `<div class="card empty">Loading…</div>`; return; }
-    const downloads = Object.entries(lib.downloads);
-    this._view().innerHTML = `
-      ${downloads.length ? `<div class="card"><h2>Downloading</h2>${downloads.map(([f, p]) => `
-        <div class="item"><div class="body"><div class="t">${esc(f)}</div>
-          <div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(f)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
-          <div class="m"><span data-label>${p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</span></div></div>
-          <div class="act"><span class="pct" data-pct="${esc(f)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span></div></div>`).join("")}</div>` : ""}
-      <div class="card"><h2>Books</h2>
-        ${lib.books.length ? lib.books.map((b) => `
-          <div class="item">${bookIcon(b, 48)}<div class="body">
-            <div class="t">${esc(b.title)}</div>
-            <div class="m"><span>${esc(b.file)}</span></div>
-            <div class="m"><span class="badge plain">${esc((b.language || "?").toUpperCase())}</span>
-              <span>${(b.articles || b.entries).toLocaleString()} ${b.articles ? "articles" : "entries"}</span><span>${fmtBytes(b.size_bytes)}</span></div>
-          </div><div class="act"><button class="btn quiet" data-delete="${esc(b.id)}" data-title="${esc(b.title)}">${icon("delete", 18)}Delete</button></div></div>`).join("")
-        : `<div class="empty">No books yet.<br>Open <b>Get content</b> to download one.</div>`}
-      </div>
-      <div class="card"><h2>Storage</h2>
-        ${lib.sources.map((s) => `<div class="item"><div class="body"><div class="t">${esc(s.path)}</div>
-          <div class="m ${s.available ? "" : "err"}">${s.available ? `${fmtBytes(s.free_bytes)} free` : "Not available (unplugged or unmounted?)"}</div></div></div>`).join("")}
-        <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div>
-      </div>`;
-    this._view().querySelectorAll("[data-delete]").forEach((b) => b.addEventListener("click", () => this._delete(b.dataset.delete, b.dataset.title)));
+  /* ---------- Library: what is in progress, what is stored, and the actions on each book ---------- */
+  async _loadUpdates() {
+    try {
+      const res = await this._ws({ type: "kiwix/updates" });
+      this._updates = Object.fromEntries(res.books.map((b) => [b.book, b]));
+      this._updatesFailed = false;
+    } catch {
+      this._updates = this._updates || {};
+      this._updatesFailed = true; // offline or the catalog is down: the icons say so
+    }
+    if (this._tab === "library" && !this._reader) this._renderShelf();
   }
 
-  async _delete(id, title) {
-    if (!confirm(`Delete "${title}" from the library? You can download it again later.`)) return;
+  /** The Update and Bin icons shown with a book. Both ask before they do anything. */
+  _actions(b) {
+    const u = this._updates?.[b.id];
+    const busy = this._lib?.updating?.[b.id];
+    let update;
+    if (busy) {
+      update = `<button class="iconbtn act busy" disabled title="Updating to ${esc(busy.to)}…" aria-label="Updating ${esc(b.title)}">${icon("refresh", 20)}</button>`;
+    } else if (u?.status === "update") {
+      update = `<button class="iconbtn act can" data-update="${esc(b.id)}" title="Update available: ${esc(u.current)} to ${esc(u.latest)} (${fmtBytes(u.size_bytes)})" aria-label="Update ${esc(b.title)}">${icon("refresh", 20)}<i class="dot"></i></button>`;
+    } else {
+      const why = !u ? (this._updatesFailed ? "Could not check for updates" : "Checking for updates…")
+        : u.status === "current" ? `Up to date (${u.current})` : `Cannot check for updates: ${u.reason}`;
+      update = `<button class="iconbtn act" disabled title="${esc(why)}" aria-label="${esc(why)}">${icon("refresh", 20)}</button>`;
+    }
+    const bin = `<button class="iconbtn act danger" data-delete="${esc(b.id)}" title="Delete this book" aria-label="Delete ${esc(b.title)}">${icon("delete", 20)}</button>`;
+    return `<span class="bookact">${update}${bin}</span>`;
+  }
+
+  _wireActions(root) {
+    const book = (id) => this._lib.books.find((x) => x.id === id);
+    root.querySelectorAll("[data-update]").forEach((el) => el.addEventListener("click", (e) => { e.stopPropagation(); this._updateBook(book(el.dataset.update)); }));
+    root.querySelectorAll("[data-delete]").forEach((el) => el.addEventListener("click", (e) => { e.stopPropagation(); this._deleteBook(book(el.dataset.delete)); }));
+  }
+
+  /** A confirmation inside the panel. Resolves true only if the person presses the action button. */
+  _confirm({ title, body, ok, danger = false, warn = "", disabled = false }) {
+    return new Promise((resolve) => {
+      const host = this.shadowRoot.querySelector("#dialog");
+      host.innerHTML = `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+        <h2 id="dlg-t">${esc(title)}</h2><div class="dlg-body">${body}</div>${warn ? `<div class="warn">${esc(warn)}</div>` : ""}
+        <div class="dlg-btns"><button class="btn quiet" id="dlg-no">Cancel</button>
+          <button class="btn ${danger ? "danger" : ""}" id="dlg-yes" ${disabled ? "disabled" : ""}>${esc(ok)}</button></div></div></div>`;
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+      const done = (value) => { host.innerHTML = ""; this.shadowRoot.removeEventListener("keydown", onKey, true); resolve(value); };
+      host.querySelector("#dlg-no").addEventListener("click", () => done(false));
+      host.querySelector("#dlg-yes").addEventListener("click", () => done(true));
+      host.querySelector(".scrim").addEventListener("click", (e) => { if (e.target === e.currentTarget) done(false); });
+      this.shadowRoot.addEventListener("keydown", onKey, true);
+      host.querySelector(danger || disabled ? "#dlg-no" : "#dlg-yes").focus(); // the safe choice has focus when it matters
+    });
+  }
+
+  async _deleteBook(b) {
+    if (!b) return;
+    const ok = await this._confirm({
+      title: `Delete “${b.title}”?`,
+      body: `<p>This removes <b>${fmtBytes(b.size_bytes)}</b> from <code>${esc(b.folder)}</code>.</p>
+             <p>You can download it again later from <b>Get content</b>.</p>`,
+      ok: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     try {
-      await this._ws({ type: "kiwix/delete", book: id });
-      this._toast(`Deleted ${title}`);
-      if (this._reader?.book.id === id) this._reader = null;
-      if (this._catalog) this._catalog.results.forEach((r) => { if (r.file === `${id}.zim`) r.installed = false; });
+      await this._ws({ type: "kiwix/delete", book: b.id });
+      this._toast(`Deleted ${b.title}`);
+      if (this._catalog) this._catalog.results.forEach((r) => { if (r.file === b.file) r.installed = false; });
     } catch (err) { this._toast(err.message, true); }
     await this._loadLibrary();
+    this._loadPlan();
+  }
+
+  async _updateBook(b) {
+    const u = b && this._updates?.[b.id];
+    if (!u || u.status !== "update") return;
+    const free = (this._lib.sources.find((s) => s.path === b.folder) || this._lib.sources[0])?.free_bytes;
+    const need = u.size_bytes + FREE_SPACE_MARGIN;
+    const short = free != null && need > free;
+    const ok = await this._confirm({
+      title: `Update “${b.title}”?`,
+      body: `<p>Version <b>${esc(u.current)}</b> to <b>${esc(u.latest)}</b>.</p>
+             <p>This downloads about <b>${fmtBytes(u.size_bytes)}</b>. The old copy (${fmtBytes(b.size_bytes)}) is removed only after the new one has
+             downloaded, been checked and opens. If anything goes wrong you keep the old version, and you can keep reading it meanwhile.</p>`,
+      ok: "Update",
+      warn: short ? `Not enough free space: about ${fmtBytes(need)} is needed while both copies exist, and ${fmtBytes(free)} is free.` : "",
+      disabled: short,
+    });
+    if (!ok) return;
+    try {
+      await this._ws({ type: "kiwix/update_book", book: b.id });
+      this._toast(`Updating ${b.title} to ${u.latest}`);
+    } catch (err) { this._toast(err.message, true); }
+    await this._loadLibrary();
+  }
+
+  _renderActivity() {
+    const el = this._view()?.querySelector("#activity");
+    if (!el) return;
+    const lib = this._lib;
+    if (!lib) { el.innerHTML = ""; return; }
+    const updating = Object.entries(lib.updating || {});
+    const updatingFiles = new Set(updating.map(([, u]) => u.file));
+    const row = (name, label, p) => {
+      const pct = p && p.total ? Math.floor((p.bytes * 100) / p.total) : 0;
+      return `<div class="item"><div class="body"><div class="t">${esc(label)}</div>
+        <div class="bar ${p && p.total ? "" : "wait"}" data-progress="${esc(name)}"><div style="width:${pct}%"></div></div>
+        <div class="m"><span data-label>${p && p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</span></div></div>
+        <div class="act"><span class="pct" data-pct="${esc(name)}">${p && p.total ? pct + "%" : ""}</span></div></div>`;
+    };
+    const rows = [
+      ...updating.map(([id, u]) => row(u.file, `Updating ${lib.books.find((b) => b.id === id)?.title || id} to ${u.to}`, lib.downloads[u.file])),
+      ...Object.entries(lib.downloads).filter(([f]) => !updatingFiles.has(f)).map(([f, p]) => row(f, f, p)),
+    ];
+    el.innerHTML = rows.length ? `<div class="card"><h2>In progress</h2>${rows.join("")}</div>` : "";
+  }
+
+  _renderStorage() {
+    const el = this._view()?.querySelector("#storage");
+    const lib = this._lib;
+    if (!el || !lib) return;
+    el.innerHTML = `<div class="card"><h2>Storage</h2>
+      ${lib.sources.map((s) => `<div class="item"><div class="body"><div class="t">${esc(s.path)}</div>
+        <div class="m ${s.available ? "" : "err"}">${s.available ? `${fmtBytes(s.free_bytes)} free` : "Not available (unplugged or unmounted?)"}</div></div></div>`).join("")}
+      <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div></div>`;
   }
 
   /* ---------- Get content ---------- */
@@ -732,13 +862,15 @@ class KiwixPanel extends HTMLElement {
     const lib = this._lib;
     if (!this._shell) {
       this._view().innerHTML = `
+        <div id="activity"></div>
         <div class="shelfbar">
           <div class="searchbox">${icon("search")}
             <input id="sq" placeholder="Search all your books (optional)" aria-label="Search all your books" autocomplete="off"></div>
           <div class="seg" role="group" aria-label="View">${[["grid", "Grid"], ["list", "List"], ["flow", "Cover flow"]].map(([m, l]) =>
             `<button data-mode="${m}" title="${l}" aria-label="${l}" aria-pressed="${this._mode === m}">${icon(m, 20)}</button>`).join("")}</div>
         </div>
-        <div id="shelf"></div>`;
+        <div id="shelf"></div>
+        <div id="storage"></div>`;
       this._view().querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
         this._view().querySelectorAll("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
         this._setMode(b.dataset.mode);
@@ -761,10 +893,13 @@ class KiwixPanel extends HTMLElement {
       });
       this._shell = true;
     }
+    this._renderActivity();
+    this._renderStorage();
+    this._updateProgress();
     const el = this._view().querySelector("#shelf");
     if (!lib) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
     if (!lib.books.length) {
-      el.innerHTML = `<div class="card empty" style="margin-top:20px">Your shelf is empty.<br>Open <b>Get content</b> to download a book, then read it here.</div>`;
+      el.innerHTML = `<div class="card empty" style="margin-top:20px">Your library is empty.<br>Open <b>Get content</b> to download a book, then read it here.</div>`;
       return;
     }
     if (this._shelfHits) {
@@ -791,8 +926,13 @@ class KiwixPanel extends HTMLElement {
   _renderBooks(el, books) {
     const mode = this._mode;
     const counts = (b) => `${(b.articles || b.entries).toLocaleString()} ${b.articles ? "articles" : "entries"}`;
-    const meta = (b) => `<span class="badge plain">${esc((b.language || "?").toUpperCase())}</span>
-      <span class="badge plain">${counts(b)}</span><span class="badge plain">${fmtBytes(b.size_bytes)}</span>`;
+    const meta = (b) => {
+      const u = this._updates?.[b.id];
+      return `<span class="badge plain">${esc((b.language || "?").toUpperCase())}</span>
+      <span class="badge plain">${counts(b)}</span><span class="badge plain">${fmtBytes(b.size_bytes)}</span>
+      ${b.pictures === false ? `<span class="badge plain" title="This edition has no pictures">No pictures</span>` : ""}
+      ${u?.status === "update" ? `<span class="badge" title="A newer version is in the Kiwix catalog">Update ${esc(u.latest)}</span>` : ""}`;
+    };
     const open = (i) => this._openBook(books[i]);
     // "Continue: <page>" jumps straight back to where you stopped reading in that book.
     const cont = (b) => {
@@ -810,19 +950,20 @@ class KiwixPanel extends HTMLElement {
     });
     if (mode === "flow") { this._renderFlow(el, books, meta, open, cont, wireContinue); return; }
     if (mode === "list") {
-      el.innerHTML = `<div class="section-title">Your books</div><div class="card" style="padding:6px 14px">${books.map((b, i) => `
-        <button class="hit" data-book="${i}" style="padding:12px 4px">${bookIcon(b, 44)}<div class="grow" style="min-width:0;flex:1">
+      el.innerHTML = `<div class="section-title">Your books</div><div class="card" style="padding:4px 14px">${books.map((b, i) => `
+        <div class="listrow"><button class="hit" data-book="${i}" style="padding:12px 4px">${bookIcon(b, 44)}<div class="grow" style="min-width:0;flex:1">
           <div class="t" style="white-space:normal;font-weight:500">${esc(b.title)}</div>
-          ${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}${cont(b)}</div><div class="m" style="display:flex;gap:6px">${meta(b)}</div></button>`).join("")}</div>`;
+          ${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}${cont(b)}</div><div class="m" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${meta(b)}</div></button>${this._actions(b)}</div>`).join("")}</div>`;
     } else {
       el.innerHTML = `<div class="section-title">Your books</div><div class="grid">${books.map((b, i) => `
-        <button class="book" data-book="${i}">${bookIcon(b, 56)}<div class="body">
+        <div class="bookwrap"><button class="book" data-book="${i}">${bookIcon(b, 56)}<div class="body">
           <div class="t">${esc(b.title)}</div>
           ${b.description ? `<div class="d">${esc(b.description)}</div>` : ""}
-          <div class="m">${meta(b)}</div>${cont(b)}</div></button>`).join("")}</div>`;
+          <div class="m">${meta(b)}</div>${cont(b)}</div></button>${this._actions(b)}</div>`).join("")}</div>`;
     }
     el.querySelectorAll("[data-book]").forEach((b) => b.addEventListener("click", () => open(b.dataset.book)));
     wireContinue(el);
+    this._wireActions(el);
   }
 
   /** Cover flow: a 3D carousel. Paddles, arrow keys, wheel and clicking a side cover all move it. */
@@ -856,9 +997,10 @@ class KiwixPanel extends HTMLElement {
       const b = books[this._flow];
       caption.innerHTML = `<div class="ct">${esc(b.title)}</div>${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}
         <div class="m" style="display:flex;gap:6px;justify-content:center;margin:10px 0 14px;flex-wrap:wrap">${meta(b)}</div>
-        <button class="btn" id="open">Open</button>${cont(b)}<div class="sub" style="margin-top:10px">${this._flow + 1} of ${n}</div>`;
+        <div class="flowact"><button class="btn" id="open">Open</button>${this._actions(b)}</div>${cont(b)}<div class="sub" style="margin-top:10px">${this._flow + 1} of ${n}</div>`;
       caption.querySelector("#open").addEventListener("click", () => open(this._flow));
       wireContinue(caption);
+      this._wireActions(caption);
       el.querySelector(".paddle.l").disabled = this._flow === 0;
       el.querySelector(".paddle.r").disabled = this._flow === n - 1;
     };
@@ -1017,7 +1159,7 @@ class KiwixPanel extends HTMLElement {
         <button class="iconbtn" id="fwd" title="Forward (Alt+→)" aria-label="Forward to the next page" disabled>${icon("fwd")}</button>
         <button class="iconbtn" id="home" title="Home: all books" aria-label="Home, all books">${icon("home")}</button>
         <nav class="crumbs" aria-label="Where you are">
-          <button class="crumb" id="crumb-books">Books</button><span class="sep">›</span>
+          <button class="crumb" id="crumb-books">Library</button><span class="sep">›</span>
           <button class="crumb book" id="crumb-book" title="Open the front page of ${esc(book.title)}">${bookIcon(book, 22)}<span>${esc(book.title)}</span></button>
           <span class="sep" id="sep2" hidden>›</span><span class="cur" id="cur" hidden></span>
         </nav>

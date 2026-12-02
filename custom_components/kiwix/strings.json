@@ -68,6 +68,13 @@
         "region": { "name": "Region", "description": "us, uk or other. Defaults to your Home Assistant country." }
       }
     },
+    "update_book": {
+      "name": "Update book",
+      "description": "Download the newer version of one book from the Kiwix catalog, then remove the old copy. If the download fails, the old copy is kept.",
+      "fields": {
+        "book": { "name": "Book", "description": "The book's id: its file name without .zim." }
+      }
+    },
     "rescan": {
       "name": "Rescan",
       "description": "Re-read the library folders for new or removed ZIM files."

@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import manager, pack_manager
+from . import manager, pack_manager, updates
 from .backend import LibzimBackend
 from .const import (
     CONF_SOURCES,
@@ -22,6 +22,7 @@ from .const import (
     SERVICE_LOOKUP,
     SERVICE_RESCAN,
     SERVICE_SEARCH_CATALOG,
+    SERVICE_UPDATE_BOOK,
 )
 from .manager import KiwixConfigEntry, KiwixData
 from .panel import async_register_panel, async_unregister_panel
@@ -70,6 +71,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def delete(call: ServiceCall) -> dict[str, Any]:
         return {"deleted": await manager.delete_book(hass, call.data["book"])}
 
+    async def update_book(call: ServiceCall) -> dict[str, Any]:
+        return await updates.start_update(hass, call.data["book"])
+
     async def download_pack(call: ServiceCall) -> dict[str, Any]:
         return await pack_manager.start_pack(hass, call.data["packs"], call.data.get("region"), call.data["include"])
 
@@ -83,6 +87,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     reg(DOMAIN, SERVICE_DOWNLOAD, download, schema=DOWNLOAD_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_DELETE, delete, schema=DELETE_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_DOWNLOAD_PACK, download_pack, schema=PACK_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_UPDATE_BOOK, update_book, schema=DELETE_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SEARCH_CATALOG, search_catalog, schema=CATALOG_SCHEMA, supports_response=SupportsResponse.ONLY)
     async_register_websocket_api(hass)
     return True

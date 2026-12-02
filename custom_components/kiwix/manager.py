@@ -30,6 +30,7 @@ class KiwixData:
     backend: KiwixBackend
     sources: list[str]
     downloads: dict[str, dict[str, int]] = field(default_factory=dict)  # file -> {bytes, total}
+    updating: dict[str, dict[str, str]] = field(default_factory=dict)  # book id -> {file, from, to} (see updates.py)
     pack: dict[str, Any] | None = None  # the pack download in progress, if any (see pack_manager.py)
     pack_task: Any = None
 
@@ -197,4 +198,5 @@ async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
         ],
         "downloads": {name: dict(progress) for name, progress in data.downloads.items()},
         "pack": dict(data.pack) if data.pack else None,
+        "updating": {k: dict(v) for k, v in data.updating.items()},
     }

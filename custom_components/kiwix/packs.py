@@ -54,7 +54,7 @@ def satisfies(have: str, want: str) -> bool:
 
 
 def _month(date: str) -> str:
-    return (date or "")[:7]  # "2026-10-10" and "2026-10a" both become "2026-10"
+    return (date or "")[:7]  # "2026-10-10" and "2026-10a" both become "2026-10": updates compare whole months
 
 
 @dataclass(frozen=True)

@@ -44,7 +44,7 @@ MERCURY = (
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8ffff3f0005fe02fea7d6aa700000000049454e44ae426082")
 
 
-def _make_zim(folder: Path, name: str, pages: dict, redirects: dict[str, str] | None = None) -> Path:
+def _make_zim(folder: Path, name: str, pages: dict, redirects: dict[str, str] | None = None, meta: dict[str, str] | None = None) -> Path:
     """Build a ZIM. A page value is HTML text or a (mimetype, content) tuple; the first page is the
     main page. `redirects` maps an alternative title to the target page path."""
     path = folder / f"{name}.zim"
@@ -57,9 +57,11 @@ def _make_zim(folder: Path, name: str, pages: dict, redirects: dict[str, str] | 
             c.add_item(_Page(key, key.replace("_", " ") if mime == "text/html" else key, body, mime))
         for title, target in (redirects or {}).items():
             c.add_redirection(title.replace(" ", "_"), title, target, {Hint.FRONT_ARTICLE: True})
-        for k, v in (("Title", f"{name} title"), ("Language", "eng"), ("Creator", "t"),
-                     ("Publisher", "t"), ("Description", "d"), ("Name", name), ("Date", "2026-12-01")):
-            c.add_metadata(k, v)
+        fields = {"Title": f"{name} title", "Language": "eng", "Creator": "t", "Publisher": "t",
+                  "Description": "d", "Name": name, "Date": "2026-12-01", **(meta or {})}
+        for k, v in fields.items():
+            if v:
+                c.add_metadata(k, v)
     return path
 
 
