@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
 from .const import DOMAIN
+from .local_ai import agent_platform, warn_if_cloud
 from .manager import get_entry
 from .text import clean_query, html_to_text, opening_sentences
 
@@ -137,6 +138,7 @@ class KiwixAPI(llm.API):
         self.requires_admin = False  # reading the books is harmless; any user of the assistant may use the tools
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
+        warn_if_cloud(llm_context.platform)  # a flag in the log, not a block
         return llm.APIInstance(api=self, api_prompt=API_PROMPT, llm_context=llm_context, tools=[SearchTool(), ReadTool(), BooksTool()])
 
 
@@ -163,6 +165,7 @@ def build_prompt(request: str, title: str, text: str, language: str | None) -> s
 
 async def async_spoken_answer(hass: HomeAssistant, agent_id: str, user_input: Any, query: str) -> str | None:
     """The chosen agent's answer from the best matching article, or None to fall back to the plain opening."""
+    warn_if_cloud(agent_platform(hass, agent_id))
     backend = get_entry(hass).runtime_data.backend
     hits = await backend.async_search(clean_query(query), None, limit=3)
     for hit in hits:

@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import CONF_AI_AGENT, CONF_AI_TOOLS, CONF_SOURCES, CONF_VOICE, DOMAIN
+from .local_ai import LOCAL_AI_NAMES
 from .storage import default_source, ensure_default_source, is_allowed, label, list_mounts
 
 SOURCES_HELP = (
@@ -102,7 +103,7 @@ class KiwixConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.hass, (user_input or {}).get(CONF_SOURCES, []), user_input or {}
             ),
             errors=errors,
-            description_placeholders={"sources_help": SOURCES_HELP},
+            description_placeholders={"sources_help": SOURCES_HELP, "local_ai": LOCAL_AI_NAMES},
         )
 
 
@@ -120,5 +121,5 @@ class KiwixOptionsFlow(OptionsFlow):
             step_id="init",
             data_schema=await _sources_schema(self.hass, current, user_input or dict(self.config_entry.options)),
             errors=errors,
-            description_placeholders={"sources_help": SOURCES_HELP},
+            description_placeholders={"sources_help": SOURCES_HELP, "local_ai": LOCAL_AI_NAMES},
         )

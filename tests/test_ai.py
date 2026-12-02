@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.components import conversation
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -35,7 +36,7 @@ async def _setup(hass: HomeAssistant, tmp_path: Path, options: dict | None = Non
 
 
 def _ctx() -> llm.LLMContext:
-    return llm.LLMContext(platform="test", context=Context(), language="en", assistant="conversation", device_id=None)
+    return llm.LLMContext(platform="ollama", context=Context(), language="en", assistant="conversation", device_id=None)
 
 
 async def _call(hass: HomeAssistant, tool: str, **args):
@@ -60,7 +61,7 @@ async def test_the_library_is_a_tool_set_an_assistant_can_be_given(hass, tmp_pat
 async def test_a_signed_in_user_of_the_assistant_may_use_the_tools(hass, tmp_path, hass_read_only_user) -> None:
     """Found with a real Ollama assistant: a request made by a user (not by the system) checks the API's permissions."""
     await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
-    ctx = llm.LLMContext(platform="test", context=Context(user_id=hass_read_only_user.id), language="en", assistant="conversation", device_id=None)
+    ctx = llm.LLMContext(platform="ollama", context=Context(user_id=hass_read_only_user.id), language="en", assistant="conversation", device_id=None)
     instance = await llm.async_get_api(hass, ai.API_ID, ctx)
     result = await instance.async_call_tool(llm.ToolInput(tool_name="kiwix__books", tool_args={}))
     assert [b["id"] for b in result.data["books"]] == ["planets"]
@@ -116,6 +117,11 @@ async def test_switching_it_off_takes_the_tools_away(hass, tmp_path) -> None:
 
 # ---------- spoken answers written by a chosen agent ----------
 
+def _agent(hass: HomeAssistant, platform: str = "ollama", name: str = "my_ollama") -> str:
+    """A conversation entity as the given AI integration would register it."""
+    return er.async_get(hass).async_get_or_create("conversation", platform, f"{platform}-{name}", suggested_object_id=name).entity_id
+
+
 def _fake_reply(text: str, kind: str = "action_done"):
     return SimpleNamespace(response=SimpleNamespace(response_type=SimpleNamespace(value=kind), speech={"plain": {"speech": text}}))
 
@@ -126,6 +132,7 @@ async def _say(hass: HomeAssistant, text: str) -> str:
 
 
 async def test_a_chosen_agent_writes_the_spoken_answer_from_the_article(hass, tmp_path) -> None:
+    _agent(hass)
     await _setup(hass, tmp_path, {CONF_AI_AGENT: "conversation.my_ollama"})
     fake = AsyncMock(return_value=_fake_reply("Mercury is the smallest planet, closest to the Sun."))
     with patch("custom_components.kiwix.ai.async_converse", fake):
@@ -138,6 +145,7 @@ async def test_a_chosen_agent_writes_the_spoken_answer_from_the_article(hass, tm
 
 @pytest.mark.parametrize("failure", [RuntimeError("model is down"), _fake_reply("", "error")])
 async def test_if_the_agent_fails_the_plain_opening_is_read(hass, tmp_path, failure) -> None:
+    _agent(hass)
     await _setup(hass, tmp_path, {CONF_AI_AGENT: "conversation.my_ollama"})
     fake = AsyncMock(side_effect=failure) if isinstance(failure, Exception) else AsyncMock(return_value=failure)
     with patch("custom_components.kiwix.ai.async_converse", fake):
@@ -155,3 +163,38 @@ async def test_without_a_chosen_agent_the_plain_opening_is_read(hass, tmp_path) 
 def test_the_prompt_names_the_language_and_keeps_to_the_text() -> None:
     prompt = ai.build_prompt("kiwix tell me about X", "X", "A" * 20000, "de")
     assert "(de)" in prompt and "Use only the text" in prompt and len(prompt) < ai.SOURCE_CHARS + 600
+
+
+# ---------- local AI is the design; cloud is allowed but flagged ----------
+
+@pytest.mark.parametrize("platform", ["ollama", "llama_cpp", "openai_conversation", "anthropic"])
+async def test_any_assistant_gets_the_tools(hass, tmp_path, platform) -> None:
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    ctx = llm.LLMContext(platform=platform, context=Context(), language="en", assistant="conversation", device_id=None)
+    instance = await llm.async_get_api(hass, ai.API_ID, ctx)
+    assert {t.name for t in instance.tools} == {"kiwix__search", "kiwix__read", "kiwix__books"}
+
+
+async def test_a_cloud_assistant_is_flagged_once_as_against_the_design(hass, tmp_path, caplog) -> None:
+    from custom_components.kiwix import local_ai  # noqa: PLC0415
+
+    local_ai._WARNED.clear()
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    for platform in ("openai_conversation", "openai_conversation", "ollama"):
+        ctx = llm.LLMContext(platform=platform, context=Context(), language="en", assistant="conversation", device_id=None)
+        await llm.async_get_api(hass, ai.API_ID, ctx)
+    warnings = [r for r in caplog.records if "against its design" in r.getMessage()]
+    assert len(warnings) == 1 and "openai_conversation" in warnings[0].getMessage()
+
+
+async def test_a_cloud_agent_still_writes_the_answer_but_is_flagged(hass, tmp_path, caplog) -> None:
+    from custom_components.kiwix import local_ai  # noqa: PLC0415
+
+    local_ai._WARNED.clear()
+    cloud = _agent(hass, "openai_conversation", "chatgpt")
+    await _setup(hass, tmp_path, {CONF_AI_AGENT: cloud})
+    fake = AsyncMock(return_value=_fake_reply("Mercury is the smallest planet."))
+    with patch("custom_components.kiwix.ai.async_converse", fake):
+        speech = await _say(hass, "kiwix tell me about Mercury")
+    assert speech == "Mercury is the smallest planet." and fake.call_count == 1
+    assert any("against its design" in r.getMessage() for r in caplog.records)
