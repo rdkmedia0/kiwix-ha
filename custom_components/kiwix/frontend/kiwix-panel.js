@@ -288,6 +288,14 @@ const STYLE = `
   .cont:hover { text-decoration: underline; }
   .drop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 6; background: var(--card-background-color); border: 1px solid var(--divider-color);
           border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); padding: 6px; max-height: 60vh; overflow: auto; }
+  .docsbtn { flex: none; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 10px; cursor: pointer; }
+  .docsbtn:hover { border-color: var(--primary-color); color: var(--primary-color); }
+  .docs { flex: none; max-height: 45%; overflow: auto; margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--divider-color); border-radius: 12px; background: var(--card-background-color); }
+  .docs h3 { margin: 0 0 4px; font-size: 14px; font-weight: 500; }
+  .docs .sub { font-size: 12px; color: var(--secondary-text-color); margin-bottom: 6px; }
+  .docs button.doc { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; background: none; border: 0; font: inherit; font-size: 14px; color: var(--primary-text-color); padding: 8px 6px; border-radius: 8px; cursor: pointer; }
+  .docs button.doc:hover { background: var(--secondary-background-color); color: var(--primary-color); }
+  .docs button.doc span:last-child { color: var(--secondary-text-color); flex: none; }
   iframe.page-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
   @media (max-width: 640px) {
     .crumbs .cur, .crumbs .sep, .crumbs #crumb-books, .crumbs .crumb.book span { display: none; }
@@ -1386,6 +1394,32 @@ class KiwixPanel extends HTMLElement {
     else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this._view().querySelector("#rq")?.focus(); }
   }
 
+  // PDF files in a book. Some books (the zimgit guides) build their front page with scripts, which are blocked here,
+  // so the page shows no links; this list makes the PDFs reachable. A PDF opens in its own browser tab.
+  async _loadDocuments(book, openList) {
+    const r = this._reader;
+    let docs = r.docs;
+    if (!docs) {
+      try { docs = (await this._ws({ type: "kiwix/documents", book: book.id })).documents; } catch { return; }
+      if (this._reader !== r) return;
+      r.docs = docs;
+    }
+    const v = this._view(), btn = v?.querySelector("#docsbtn"), box = v?.querySelector("#docs");
+    if (!btn || !box || !docs.length) return;
+    btn.hidden = false;
+    btn.textContent = `PDFs (${docs.length})`;
+    box.innerHTML = `<h3>PDF files in this book</h3><div class="sub">Each opens in a new browser tab. They cannot be searched from here.</div>
+      ${docs.map((d, i) => `<button class="doc" data-doc="${i}"><span>${esc(d.title)}</span><span>${fmtBytes(d.size)}</span></button>`).join("")}`;
+    box.querySelectorAll("[data-doc]").forEach((b) => b.addEventListener("click", async () => {
+      try {
+        await this._ensureSession();
+        window.open(this._pageUrl(book.id, docs[Number(b.dataset.doc)].path), "_blank", "noopener");
+      } catch (err) { this._toast(err.message, true); }
+    }));
+    btn.addEventListener("click", () => { box.hidden = !box.hidden; });
+    box.hidden = !openList;
+  }
+
   _renderReader() {
     const r = this._reader;
     const book = r.book;
@@ -1399,9 +1433,11 @@ class KiwixPanel extends HTMLElement {
           <button class="crumb book" id="crumb-book" title="Open the front page of ${esc(book.title)}">${bookIcon(book, 22)}<span>${esc(book.title)}</span></button>
           <span class="sep" id="sep2" hidden>›</span><span class="cur" id="cur" hidden></span>
         </nav>
+        <button class="docsbtn" id="docsbtn" hidden title="PDF files in this book"></button>
         <div class="searchbox">${icon("search")}<input id="rq" placeholder="Search this book  ( / )" aria-label="Search this book" autocomplete="off">
           <div class="drop" id="drop" hidden></div></div>
       </div>
+      <div class="docs" id="docs" hidden></div>
       <iframe class="page-frame" title="${esc(book.title)}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>`;
     const $ = (s) => this._view().querySelector(s);
     const frame = $("iframe");
@@ -1421,6 +1457,7 @@ class KiwixPanel extends HTMLElement {
     $("#home").addEventListener("click", () => this._home());
     $("#crumb-books").addEventListener("click", () => this._home());
     $("#crumb-book").addEventListener("click", () => this._goto(""));
+    this._loadDocuments(book, !current && !r.start);
 
     const input = $("#rq"), drop = $("#drop");
     let hits = [], sel = 0;

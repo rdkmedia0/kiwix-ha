@@ -56,6 +56,8 @@ class Article:
     html: str
 
 
+MAX_SCAN_ENTRIES = 50_000  # books larger than this are not scanned for PDF files
+
 _ASSET = re.compile(r"\.(?:css|js|mjs|json|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|eot|mp[34]|webm|ogg|pdf)$", re.IGNORECASE)
 
 
@@ -75,6 +77,7 @@ class ZimLibrary:
         self._folders = folders
         self._archives: dict[str, Archive] = {}
         self._books: dict[str, Book] = {}
+        self._documents: dict[str, list[dict[str, object]]] = {}
 
     def rescan(self) -> list[Book]:
         """Re-read all folders. Folders that are missing are skipped, not fatal."""
@@ -117,6 +120,7 @@ class ZimLibrary:
                 except RuntimeError:
                     continue  # unreadable or partial file (e.g. an unfinished download)
         self._archives, self._books = archives, books
+        self._documents = {}  # a book may have been replaced by a newer file
         return list(books.values())
 
     def delete(self, book_id: str) -> str:
@@ -223,6 +227,29 @@ class ZimLibrary:
                 entry = archive.get_entry_by_path(found)
                 return entry.get_redirect_entry().path if entry.is_redirect else entry.path
         return None
+
+    def documents(self, book: str) -> list[dict[str, object]]:
+        """PDF files inside a book, for books whose own front page is built by scripts (so it shows no links here).
+
+        Only small books are scanned: an encyclopedia has millions of entries and no PDFs worth listing.
+        """
+        archive = self._archives.get(book)
+        if archive is None or archive.entry_count > MAX_SCAN_ENTRIES:
+            return []
+        if book in self._documents:
+            return self._documents[book]
+        found: list[dict[str, object]] = []
+        for index in range(archive.entry_count):
+            entry = archive.get_entry_by_id(index)
+            if entry.is_redirect:
+                continue
+            item = entry.get_item()
+            if item.mimetype == "application/pdf":
+                name = entry.path.rsplit("/", 1)[-1]
+                found.append({"path": entry.path, "title": name.removesuffix(".pdf").removesuffix(".PDF"), "size": item.size})
+        found.sort(key=lambda d: str(d["title"]).casefold())
+        self._documents[book] = found
+        return found
 
     def get_article(self, book: str, path: str) -> Article | None:
         archive = self._archives.get(book)

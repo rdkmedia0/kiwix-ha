@@ -188,6 +188,11 @@ class KiwixContentView(HomeAssistantView):
             target = f"{prefix}/{quote(book, safe='')}/{quote(resource.redirect_to, safe='/')}"
             return web.Response(status=302, headers={**SECURITY_HEADERS, "Location": target})
         body, ctype = resource.content, resource.mimetype
+        if ctype == "application/pdf":
+            # A PDF opens in the browser's own viewer in a tab of its own. That viewer runs outside this site's origin, and some
+            # browsers show a blank page when the strict page CSP above is sent with a PDF, so it gets the other headers only.
+            headers = {k: v for k, v in SECURITY_HEADERS.items() if k != "Content-Security-Policy"}
+            return web.Response(body=body, headers={**headers, "Content-Type": ctype, "Content-Disposition": "inline"})
         if ctype.startswith("text/html"):
             body = make_script_free_layout_usable(open_external_links_in_new_tab(body))
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):

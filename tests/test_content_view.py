@@ -26,6 +26,7 @@ PAGES = {
     "BOx_(drug)": "<p>BOx is a family of compounds with a long and complicated history.</p>",
     "_mw_/style.css": ("text/css", "body { color: #123456 }"),
     "I/venus.png": ("image/png", PNG),
+    "files/Guide.pdf": ("application/pdf", b"%PDF-1.4 test"),
 }
 
 
@@ -221,3 +222,12 @@ def test_ordinary_pages_are_left_alone(page: str) -> None:
 
     assert make_script_free_layout_usable(page.encode()) == page.encode()
     assert make_script_free_layout_usable(b"\xff\xfe binary") == b"\xff\xfe binary"
+
+
+async def test_pdf_is_served_inline_without_the_page_csp(hass_ws_client, hass_client_no_auth, book) -> None:
+    """A PDF opens in the browser's own viewer; a strict page CSP can leave that viewer blank."""
+    client = await hass_client_no_auth()
+    resp = await client.get(f"{await _base(hass_ws_client)}/planets/files/Guide.pdf")
+    assert resp.status == 200 and await resp.read() == b"%PDF-1.4 test"
+    assert resp.headers["Content-Type"] == "application/pdf" and resp.headers["Content-Disposition"] == "inline"
+    assert "Content-Security-Policy" not in resp.headers and resp.headers["X-Content-Type-Options"] == "nosniff"

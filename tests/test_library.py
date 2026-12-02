@@ -211,3 +211,32 @@ def test_opening_sentences(library: ZimLibrary) -> None:
     assert opening_sentences(text, 2) == (
         "Mercury is the smallest planet in the Solar System. It is closest to the Sun."
     )
+
+
+def test_documents_lists_pdfs_and_skips_other_files(tmp_path: Path) -> None:
+    _make_zim(
+        tmp_path,
+        "guides",
+        {
+            "home": "<p>Built by scripts, so no links here.</p>",
+            "files/Water_(2).pdf": ("application/pdf", b"%PDF-1.4 two"),
+            "files/Water_(1).pdf": ("application/pdf", b"%PDF-1.4 one"),
+            "style.css": ("text/css", b"p{}"),
+        },
+    )
+    lib = ZimLibrary([str(tmp_path)])
+    lib.rescan()
+    docs = lib.documents("guides")
+    assert [d["title"] for d in docs] == ["Water_(1)", "Water_(2)"]  # sorted, extension removed
+    assert docs[0]["path"] == "files/Water_(1).pdf" and docs[0]["size"] == len(b"%PDF-1.4 one")
+    assert lib.documents("nope") == []
+
+
+def test_documents_skips_huge_books(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import library
+
+    _make_zim(tmp_path, "big", {"home": "<p>x</p>", "a.pdf": ("application/pdf", b"%PDF")})
+    lib = ZimLibrary([str(tmp_path)])
+    lib.rescan()
+    monkeypatch.setattr(library, "MAX_SCAN_ENTRIES", 1)
+    assert lib.documents("big") == []

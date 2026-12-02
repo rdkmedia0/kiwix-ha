@@ -196,3 +196,19 @@ async def test_panel_registered_served_and_removed(hass: HomeAssistant, hass_cli
     (entry,) = hass.config_entries.async_entries(DOMAIN)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert "kiwix" not in hass.data["frontend_panels"]
+
+
+async def test_documents_lists_pdfs(hass: HomeAssistant, hass_ws_client, tmp_path: Path) -> None:
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    _make_zim(folder, "guides", {"home": "<p>Front page</p>", "files/Water.pdf": ("application/pdf", b"%PDF-1.4 x")})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(folder)]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ws = await hass_ws_client()
+    await ws.send_json({"id": 1, "type": "kiwix/documents", "book": "guides"})
+    docs = (await ws.receive_json())["result"]["documents"]
+    assert docs == [{"path": "files/Water.pdf", "title": "Water", "size": 10}]
+    await ws.send_json({"id": 2, "type": "kiwix/documents", "book": "missing"})
+    assert (await ws.receive_json())["result"]["documents"] == []

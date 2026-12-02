@@ -26,7 +26,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     for command in (
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
-        ws_voice, ws_voice_install, ws_catalog_filters, ws_ask,
+        ws_voice, ws_voice_install, ws_catalog_filters, ws_ask, ws_documents,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -295,6 +295,19 @@ def ws_article(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
             "text": text[:MAX_ARTICLE_CHARS],
             "truncated": len(text) > MAX_ARTICLE_CHARS,
         }
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/documents", vol.Required("book"): str})
+@callback
+def ws_documents(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The PDF files inside a book, so the reader can offer them when the book's own front page lists none."""
+
+    async def run() -> dict[str, Any]:
+        backend = manager.get_entry(hass).runtime_data.backend
+        return {"documents": await backend.async_list_documents(msg["book"])}
 
     _run(hass, connection, msg, run())
 

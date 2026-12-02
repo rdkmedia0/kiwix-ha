@@ -28,6 +28,9 @@ class KiwixBackend(ABC):
     async def async_get_resource(self, book: str, path: str) -> Resource | None: ...
 
     @abstractmethod
+    async def async_list_documents(self, book: str) -> list[dict[str, object]]: ...
+
+    @abstractmethod
     async def async_delete_book(self, book: str) -> str: ...
 
 
@@ -52,6 +55,9 @@ class LibzimBackend(KiwixBackend):
 
     async def async_get_resource(self, book: str, path: str) -> Resource | None:
         return await self._hass.async_add_executor_job(self._library.get_resource, book, path)
+
+    async def async_list_documents(self, book: str) -> list[dict[str, object]]:
+        return await self._hass.async_add_executor_job(self._library.documents, book)
 
     async def async_delete_book(self, book: str) -> str:
         return await self._hass.async_add_executor_job(self._library.delete, book)
