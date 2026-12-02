@@ -19,7 +19,6 @@ from .const import (
     CONF_VOICE,
     DEFAULT_SENTENCES,
     DOMAIN,
-    SERVICE_ASK,
     SERVICE_DELETE,
     SERVICE_DOWNLOAD,
     SERVICE_DOWNLOAD_PACK,
@@ -57,7 +56,6 @@ PACK_SCHEMA = vol.Schema(
         vol.Optional("include", default=[]): vol.All(cv.ensure_list, [str]),
     }
 )
-ASK_SCHEMA = vol.Schema({vol.Required("question"): vol.All(str, vol.Length(min=3)), vol.Optional("use_ai", default=True): cv.boolean})
 CATALOG_SCHEMA = vol.Schema(
     {
         vol.Optional("query", default=""): str,
@@ -101,11 +99,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         )
         return {"results": results, "total": total}
 
-    async def ask(call: ServiceCall) -> dict[str, Any]:
-        return await manager.ask(hass, call.data["question"], call.data["use_ai"], hass.config.language, call.context)
-
     reg = hass.services.async_register
-    reg(DOMAIN, SERVICE_ASK, ask, schema=ASK_SCHEMA, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_LOOKUP, lookup, schema=LOOKUP_SCHEMA, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_RESCAN, rescan)
     reg(DOMAIN, SERVICE_DOWNLOAD, download, schema=DOWNLOAD_SCHEMA, supports_response=SupportsResponse.OPTIONAL)

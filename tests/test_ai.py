@@ -52,7 +52,7 @@ async def test_the_library_is_a_tool_set_an_assistant_can_be_given(hass, tmp_pat
     await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
     assert [(a.id, a.name) for a in llm.async_get_apis(hass) if a.id == ai.API_ID] == [("kiwix", "Kiwix library")]
     instance = await llm.async_get_api(hass, ai.API_ID, _ctx())
-    assert {t.name for t in instance.tools} == {"kiwix__research", "kiwix__search", "kiwix__read", "kiwix__books"}
+    assert {t.name for t in instance.tools} == {"kiwix__search", "kiwix__read", "kiwix__books"}
     assert all(t.integration == DOMAIN and t.annotations.read_only for t in instance.tools)
     assert "kiwix__read" in instance.api_prompt
 

@@ -235,19 +235,3 @@ async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
         "pack": dict(data.pack) if data.pack else None,
         "updating": {k: dict(v) for k, v in data.updating.items()},
     }
-
-
-async def ask(hass: HomeAssistant, question: str, use_ai: bool = True, language: str | None = None, context: Any = None) -> dict[str, Any]:
-    """Answer a question from the library with references; written by the chosen AI assistant when there is one."""
-    from . import ai, answer  # noqa: PLC0415 - these import this module
-
-    found = await answer.research(hass, question)
-    result = {**found, "answer": "", "ai": False, "agent": None, "sources_line": answer.sources_line(found)}
-    if not found["found"]:
-        return result
-    agent = get_entry(hass).options.get("ai_agent") if use_ai else None
-    if agent:
-        written = await ai.async_written_answer(hass, agent, question, found, language, context)
-        if written:
-            return {**result, "answer": written, "ai": True, "agent": agent}
-    return {**result, "answer": answer.plain_answer(found)}

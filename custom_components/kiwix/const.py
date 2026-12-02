@@ -18,7 +18,6 @@ MOUNT_ROOTS = ("/media", "/share")
 
 SERVICE_LOOKUP = "lookup"
 SERVICE_RESCAN = "rescan"
-SERVICE_ASK = "ask"
 SERVICE_DOWNLOAD = "download"
 SERVICE_DELETE = "delete"
 SERVICE_DOWNLOAD_PACK = "download_pack"

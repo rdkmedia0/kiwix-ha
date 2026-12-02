@@ -26,7 +26,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     for command in (
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
-        ws_voice, ws_voice_install, ws_catalog_filters, ws_ask, ws_documents,
+        ws_voice, ws_voice_install, ws_catalog_filters, ws_documents,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -310,13 +310,3 @@ def ws_documents(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         return {"documents": await backend.async_list_documents(msg["book"])}
 
     _run(hass, connection, msg, run())
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {vol.Required("type"): "kiwix/ask", vol.Required("question"): vol.All(str, vol.Length(min=3, max=500)), vol.Optional("use_ai", default=True): bool}
-)
-@callback
-def ws_ask(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Answer a question from the library with numbered references to the articles used."""
-    _run(hass, connection, msg, manager.ask(hass, msg["question"], msg["use_ai"], hass.config.language))

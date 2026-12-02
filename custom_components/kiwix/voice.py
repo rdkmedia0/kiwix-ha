@@ -183,33 +183,8 @@ def async_register_voice(
 
         return answer
 
-    def make_howto(texts: dict[str, Any]):
-        async def howto(user_input: Any, result: Any) -> str | None:
-            from . import ai, answer  # noqa: PLC0415
-
-            question = user_input.text.strip().removeprefix("kiwix").removeprefix("Kiwix").strip(" ,.?!")
-            try:
-                found = await answer.research(hass, question)
-                if not found["found"]:
-                    return texts["not_found"].format(query=question)
-                if agent_id:
-                    written = await ai.async_written_answer(hass, agent_id, question, found, user_input.language, user_input.context, spoken=True)
-                    if written:
-                        return written
-                return answer.spoken_answer(found)
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Voice question %s failed", question)
-                return None
-
-        return howto
-
     undo = []
     for language, texts in sentences.items():
-        if texts.get("howto"):
-            try:
-                undo.append(agent.register_trigger(sentences=texts["howto"], trigger_callback=make_howto(texts)))
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Could not register the %s how-to phrases", language)
         try:
             undo.append(agent.register_trigger(sentences=texts["phrases"], trigger_callback=make(texts)))
         except Exception:  # noqa: BLE001

@@ -19,11 +19,7 @@
   ],
   "did_you_mean": "I couldn't find anything about {query}. Did you mean {options}?",
   "not_found": "I couldn't find anything about {query} in your offline library.",
-  "or": "or",
-  "howto": [
-   "kiwix (how do I|how can I|how should I|how to) {query}",
-   "kiwix what (should|do) I do (about|in|if|during|when|for) {query}"
-  ]
+  "or": "or"
  },
  "es": {
   "phrases": [

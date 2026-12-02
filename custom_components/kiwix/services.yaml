@@ -25,18 +25,6 @@ delete:
       example: wikipedia_en_top_mini_2026-09
       selector:
         text:
-ask:
-  fields:
-    question:
-      required: true
-      example: "How do I survive a drought?"
-      selector:
-        text:
-    use_ai:
-      default: true
-      selector:
-        boolean:
-
 search_catalog:
   fields:
     query:
