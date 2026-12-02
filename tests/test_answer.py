@@ -178,3 +178,60 @@ async def test_a_loose_match_is_labelled_as_such(hass, tmp_path) -> None:
     assert answer.plain_answer(loose).startswith(answer.NOT_SURE)
     assert answer.spoken_answer(loose).startswith("I am not sure your books cover this.")
     assert "loosely related" in ai.build_answer_prompt("q", loose, "en", False) and "loosely related" not in ai.build_answer_prompt("q", good, "en", False)
+
+
+BURNS_ONLY_DEFINITIONS = {
+    "Burn scar contracture": (
+        "<p>Burn scar contracture is the tightening of the skin after a second or third degree burn that limits movement.</p>"
+        "<p>When skin is burned, the surrounding skin begins to pull together, resulting in a contracture over the joint.</p>"
+        "<p>↑ Orsi F, d'Almeida C (May 2010). Burn outcomes in children, a review of the literature. Retrieved from the library.</p>"
+    ),
+    "Escharotomy": "<p>An escharotomy is a surgical procedure used in hospital for full-thickness circumferential burns of a limb.</p>",
+    "September 11 attacks": "<p>At 9:59 a.m., the South Tower collapsed after burning for approximately 56 minutes in the morning.</p>",
+}
+BURNS_WITH_FIRST_AID = {
+    **BURNS_ONLY_DEFINITIONS,
+    "Burn first aid": (
+        "<h2>Treating a minor burn</h2>"
+        "<p>Cool the burn under cool running water for at least twenty minutes, and remove rings or tight clothing near the burn.</p>"
+        "<p>Cover the burn loosely with a clean non-fluffy cloth. Do not apply ice, butter or creams to a fresh burn.</p>"
+    ),
+}
+
+
+async def _burn_research(hass, tmp_path, pages):
+    await _setup(hass, tmp_path)  # a library of its own below replaces the first one
+    folder = tmp_path / "burns"
+    folder.mkdir()
+    _make_zim(folder, "burns", pages)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hass.config_entries.async_update_entry(entry, options={CONF_SOURCES: [str(folder)]})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    return await answer.research(hass, "How do I treat a burn?")
+
+
+async def test_definitions_alone_do_not_answer_a_how_to_question(hass, tmp_path) -> None:
+    found = await _burn_research(hass, tmp_path, BURNS_ONLY_DEFINITIONS)
+    assert found["howto"] is True and found["instructions"] is False
+    assert found["confident"] is False, "articles that only describe burns are not instructions for treating one"
+    text = answer.plain_answer(found)
+    assert text.startswith(answer.NOT_SURE)
+    assert "Orsi" not in text and "Retrieved" not in text, "a bibliography line is not an answer"
+    assert not answer.spoken_answer(found).endswith("From: .")
+
+
+async def test_first_aid_text_is_chosen_ahead_of_definitions(hass, tmp_path) -> None:
+    found = await _burn_research(hass, tmp_path, BURNS_WITH_FIRST_AID)
+    assert found["instructions"] is True and found["confident"] is True
+    assert found["sources"][0]["title"] == "Burn first aid"
+    text = answer.plain_answer(found)
+    assert text.startswith("- Cool the burn under cool running water") and not text.startswith(answer.NOT_SURE)
+    assert "Do not apply ice" in text
+
+
+def test_howto_detection_and_citation_filter() -> None:
+    assert answer.is_howto("How do I treat a burn?") and answer.is_howto("what should I do about a snake bite")
+    assert not answer.is_howto("Tell me about Mercury") and not answer.is_howto("What is a burn")
+    assert answer.is_citation("↑ Orsi F, d'Almeida C (May 2010). Something.") and answer.is_citation("Smith et al. wrote it")
+    assert not answer.is_citation("Cool the burn under running water for twenty minutes.")

@@ -59,6 +59,38 @@ _GENERIC = set(
 )
 
 
+# "How do I ..." wants instructions, not definitions. A passage that tells the reader what to do is worth more, and when no
+# passage does, the answer must not pretend the books cover it (the books may only define the topic).
+_HOWTO_QUESTION = re.compile(
+    r"^\s*(?:how\b|what (?:should|do|can|to)\b|ways? to\b|steps? to\b)|\bhow (?:do|can|to|should|would)\b", re.IGNORECASE
+)
+_CUE = re.compile(
+    r"\b(?:should|must|do not|don't|never|always|ensure|make sure|first aid|step|steps|apply|applied|cool|cooled|cooling|rinse|rinsed|"
+    r"wash|washed|cover|covered|remove|keep|place|hold|immerse|elevate|bandage|dress|dressed|seek|call|avoid|boil|boiled|filter|"
+    r"filtered|store|stored|drink|treated with|is treated|are treated|can be treated|treatment (?:is|includes|involves|consists)|"
+    r"should be|you can|you should|you need)\b",
+    re.IGNORECASE,
+)
+# References, page furniture and the like are never an answer.
+_CITATION = re.compile(
+    r"^\s*[↑^]|\b(?:doi|isbn|issn|pmid|pmc|retrieved)\b|\((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{4}\)|\bet al\b",
+    re.IGNORECASE,
+)
+
+
+def is_howto(question: str) -> bool:
+    return bool(_HOWTO_QUESTION.search(question))
+
+
+def instruction_cues(text: str) -> int:
+    """How many words in `text` tell the reader what to do or how something is treated."""
+    return len(_CUE.findall(text))
+
+
+def is_citation(text: str) -> bool:
+    return bool(_CITATION.search(text))
+
+
 @dataclass(frozen=True)
 class Passage:
     n: int
@@ -105,7 +137,7 @@ def _blocks(text: str) -> list[tuple[str, str]]:
             continue
         if len(line) < 70 and not line.endswith((".", "!", "?", ":")) and line.count(" ") < 9:
             heading = line
-        elif len(line) >= MIN_PARAGRAPH:
+        elif len(line) >= MIN_PARAGRAPH and not is_citation(line):
             out.append((heading, line))
     return out
 
@@ -166,6 +198,7 @@ async def research(hass: HomeAssistant, question: str) -> dict[str, Any]:
     question = question.strip()
     words = keywords(question)
     stems = _terms(words)
+    howto = is_howto(question)
     backend = get_entry(hass).runtime_data.backend
     candidates: list[tuple[float, str, str, str, str, str]] = []  # score, text, section, book, path, title
     for rank, hit in enumerate(await _find_articles(hass, words)):
@@ -177,6 +210,8 @@ async def research(hass: HomeAssistant, question: str) -> dict[str, Any]:
         )
         # an article the search ranked higher gets a small head start, and a title that contains a key word a little more
         bonus = 1.0 + 0.4 / (1 + rank) + (0.25 if any(s in article.title.lower() for s, w in stems if w >= 1.0) else 0)
+        if howto:  # instructions first: re-rank the article's paragraphs by what they tell the reader to do
+            scored = sorted(((s * _howto_weight(p), h, p) for s, h, p in scored), key=lambda t: -t[0])
         for score, heading, paragraph in scored[:PER_ARTICLE]:
             if score > 0:
                 candidates.append((score * bonus, _trim(paragraph), heading, article.book, article.path, article.title))
@@ -189,6 +224,11 @@ async def research(hass: HomeAssistant, question: str) -> dict[str, Any]:
         any(any(stem in c[5].lower() for stem in specific) for c in chosen[:3])
         or (len(specific) >= 2 and any(_specific_hits(c[1], stems) >= 2 for c in chosen[:3]))
     )
+    # A how-to question needs at least one passage that says what to do. Articles that only define or describe the subject
+    # (a burn scar, a surgical procedure) do not answer it, however well their titles match.
+    gives_instructions = any(instruction_cues(c[1]) for c in chosen[:4])
+    if howto and not gives_instructions:
+        confident = False
 
     sources: list[dict[str, Any]] = []
     index: dict[tuple[str, str], int] = {}
@@ -204,20 +244,37 @@ async def research(hass: HomeAssistant, question: str) -> dict[str, Any]:
         "keywords": words,
         "found": bool(passages),
         "confident": confident,
+        "howto": howto,
+        "instructions": gives_instructions,
         "sources": sources,
         "passages": [p.__dict__ for p in passages],
     }
 
 
+def _howto_weight(text: str) -> float:
+    """Multiplier for a how-to question: text with instructions counts for more, a plain description for less."""
+    cues = instruction_cues(text)
+    return 0.4 if not cues else 1.0 + 0.5 * min(cues, 4)
+
+
 def _usable(sentence: str) -> bool:
-    """A sentence worth reading out: not a citation title in quotes, not a fragment."""
-    return len(sentence.split()) >= 6 and not (sentence.startswith(('"', "“")) and sentence.rstrip(".").endswith(('"', "”")))
+    """A sentence worth reading out: not a citation, not a citation title in quotes, not a fragment."""
+    return (
+        len(sentence.split()) >= 6
+        and not is_citation(sentence)
+        and not (sentence.startswith(('"', "“")) and sentence.rstrip(".").endswith(('"', "”")))
+    )
 
 
-def _best_sentences(passage: str, stems: list[tuple[str, float]], count: int = 2) -> list[str]:
+def _best_sentences(passage: str, stems: list[tuple[str, float]], count: int = 2, howto: bool = False) -> list[str]:
     sentences = [s.strip() for s in _SENTENCE.split(passage) if _usable(s.strip())]
-    ranked = sorted(range(len(sentences)), key=lambda i: (-_score(sentences[i], stems), i))
-    return [sentences[i] for i in sorted(ranked[:count]) if _score(sentences[i], stems) > 0] or sentences[:1]
+
+    def value(i: int) -> float:
+        base = _score(sentences[i], stems)
+        return base * _howto_weight(sentences[i]) if howto else base
+
+    ranked = sorted(range(len(sentences)), key=lambda i: (-value(i), i))
+    return [sentences[i] for i in sorted(ranked[:count]) if value(i) > 0] or sentences[:1]
 
 
 def plain_answer(found: dict[str, Any]) -> str:
@@ -228,7 +285,7 @@ def plain_answer(found: dict[str, Any]) -> str:
     lines = []
     seen: set[str] = set()
     for p in found["passages"]:
-        for sentence in _best_sentences(p["text"], stems):
+        for sentence in _best_sentences(p["text"], stems, 2, found.get("howto", False)):
             if sentence not in seen:
                 seen.add(sentence)
                 lines.append(f"{sentence} [{p['n']}]")
@@ -247,7 +304,7 @@ def spoken_answer(found: dict[str, Any], limit: int = 3) -> str:
     stems = _terms(found["keywords"])
     sentences: list[str] = []
     for p in found["passages"]:
-        for sentence in _best_sentences(p["text"], stems, 1):
+        for sentence in _best_sentences(p["text"], stems, 1, found.get("howto", False)):
             if sentence not in sentences:
                 sentences.append(sentence)
     titles = ", ".join(dict.fromkeys(s["title"] for s in found["sources"][:3]))
