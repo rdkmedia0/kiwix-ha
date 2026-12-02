@@ -9,7 +9,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import manager
+from . import manager, pack_manager, packs
 from .const import READER_TOKEN_TTL
 from .content_view import KiwixContentView, mint_token
 from .text import clean_query, html_to_text
@@ -23,7 +23,10 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     if hass.data.get(_REGISTERED):
         return
     hass.data[_REGISTERED] = True
-    for command in (ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session):
+    for command in (
+        ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
+        ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check,
+    ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
 
@@ -116,6 +119,77 @@ def ws_search(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         return {"hits": [{"book": h.book, "path": h.path, "title": h.title} for h in hits]}
 
     _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/packs"})
+@callback
+def ws_packs(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The starter pack definitions, the regions, the disclaimer and the region for this home."""
+
+    async def run() -> dict[str, Any]:
+        definitions = await packs.async_load_packs(hass)
+        return {
+            "disclaimer": definitions["disclaimer"],
+            "regions": [{"id": r["id"], "title": r["title"]} for r in definitions["regions"]],
+            "default_region": packs.region_for_country(hass.config.country, definitions),
+            "packs": [
+                {"id": p["id"], "title": p["title"], "summary": p["summary"], "includes": p["includes"]}
+                for p in definitions["packs"]
+            ],
+        }
+
+    _run(hass, connection, msg, run())
+
+
+_PACK_FIELDS = {
+    vol.Required("packs"): vol.All([str], vol.Length(min=1, max=10)),
+    vol.Optional("region"): vol.All(str, vol.Length(max=20)),
+    vol.Optional("include", default=[]): vol.All([str], vol.Length(max=200)),
+}
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/pack_plan", **_PACK_FIELDS})
+@callback
+def ws_pack_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What would be downloaded for these packs, and which books are already covered."""
+
+    async def run() -> dict[str, Any]:
+        region, rows, summary = await pack_manager.build_plan(hass, msg["packs"], msg.get("region"), msg["include"])
+        return {"region": region, "rows": [r.as_dict() for r in rows], "summary": summary}
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/pack_start", **_PACK_FIELDS})
+@callback
+def ws_pack_start(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Download the books of these packs that are not already covered, one at a time."""
+    _run(hass, connection, msg, pack_manager.start_pack(hass, msg["packs"], msg.get("region"), msg["include"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/pack_cancel"})
+@callback
+def ws_pack_cancel(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Stop the pack download. Books already downloaded stay; a partly downloaded one can resume later."""
+
+    async def run() -> dict[str, Any]:
+        return {"cancelled": await pack_manager.cancel_pack(hass)}
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "kiwix/url_check", vol.Required("url"): vol.All(str, vol.Length(max=2000)), vol.Optional("folder"): str}
+)
+@callback
+def ws_url_check(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Before downloading from a link: its size, free space, and whether the library already has the book."""
+    _run(hass, connection, msg, pack_manager.url_check(hass, msg["url"], msg.get("folder")))
 
 
 @websocket_api.require_admin

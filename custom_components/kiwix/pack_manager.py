@@ -1,0 +1,235 @@
+"""Starter packs: plan against the library and the Kiwix catalog, then download one book at a time.
+
+The queue is saved, so a Home Assistant restart in the middle of a large pack carries on (a
+partly downloaded book resumes where it stopped). Because the plan is made again on resume,
+anything already installed by then is skipped.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Any
+
+from aiohttp import ClientError, ClientTimeout
+from homeassistant.components import persistent_notification
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
+
+from .catalog import async_entries_by_name
+from .const import DOMAIN, EVENT_PACK_FINISHED, EVENT_PACK_PROGRESS, USER_AGENT
+from .downloader import FREE_SPACE_MARGIN, DownloadError, filename_from_url
+from .library import Book
+from .manager import KiwixConfigEntry, _disk_free, _run_download, get_entry
+from .packs import (
+    Installed, Row, async_load_packs, expand, offer_for, parse_stem, plan, region_for_country, satisfies, summarise,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+_CACHE = f"{DOMAIN}_catalog_cache"
+_CACHE_SECONDS = 600
+RESUME_DELAY = 20  # seconds after setup, so Home Assistant has finished starting
+
+
+def installed_identities(books: list[Book]) -> list[Installed]:
+    """What is on the shelf, identified by the ZIM's own metadata and again by its file name."""
+    found: list[Installed] = []
+    for book in books:
+        file = Path(book.path).name
+        ids = []
+        if book.name:
+            ids.append((book.name, book.flavour, book.date))
+        ids.append(parse_stem(Path(book.path).stem))  # also by file name: older or copied files may lack metadata
+        seen: set[tuple[str, str]] = set()
+        for series, flavour, date in ids:
+            if (series, flavour) not in seen:
+                seen.add((series, flavour))
+                found.append(Installed(series, flavour, date, book.title, file))
+    return found
+
+
+async def _entries(hass: HomeAssistant, series: str) -> list[Any]:
+    cache: dict[str, tuple[float, list[Any]]] = hass.data.setdefault(_CACHE, {})
+    hit = cache.get(series)
+    if hit and time.monotonic() - hit[0] < _CACHE_SECONDS:
+        return hit[1]
+    entries = await async_entries_by_name(async_get_clientsession(hass), series)
+    cache[series] = (time.monotonic(), entries)
+    return entries
+
+
+async def build_plan(
+    hass: HomeAssistant, pack_ids: list[str], region: str | None, include: list[str] | None = None
+) -> tuple[str, list[Row], dict[str, Any]]:
+    """The status of every book in the chosen packs, and the totals. Raises if the catalog is unreachable."""
+    definitions = await async_load_packs(hass)
+    region = region or region_for_country(hass.config.country, definitions)
+    wanted = expand(pack_ids, definitions, region)
+    data = get_entry(hass).runtime_data
+    installed = installed_identities(await data.backend.async_list_books())
+
+    semaphore = asyncio.Semaphore(4)  # be gentle with Kiwix's servers
+
+    async def fetch(series: str) -> tuple[str, list[Any]]:
+        async with semaphore:
+            return series, await _entries(hass, series)
+
+    try:
+        fetched = dict(await asyncio.gather(*(fetch(s) for s in sorted({w.series for w in wanted}))))
+    except (ClientError, TimeoutError, ValueError) as err:
+        raise HomeAssistantError(f"Could not reach the Kiwix catalog: {err}") from err
+    offers = {(w.series, w.flavour): offer_for(fetched[w.series], w.series, w.flavour) for w in wanted}
+
+    rows = plan(wanted, installed, offers, set(data.downloads), set(include or []))
+    summary = summarise(rows)
+    free = await hass.async_add_executor_job(_disk_free, data.sources[0])
+    summary["free_bytes"] = free
+    summary["fits"] = summary["to_download"] == 0 or free is None or summary["bytes"] + FREE_SPACE_MARGIN <= free
+    return region, rows, summary
+
+
+def _store(hass: HomeAssistant) -> Store:
+    return Store(hass, 1, f"{DOMAIN}.pack_queue")
+
+
+def _fire(hass: HomeAssistant, data) -> None:
+    if data.pack:
+        hass.bus.async_fire(EVENT_PACK_PROGRESS, dict(data.pack))
+
+
+async def start_pack(
+    hass: HomeAssistant, pack_ids: list[str], region: str | None, include: list[str] | None = None
+) -> dict[str, Any]:
+    entry = get_entry(hass)
+    data = entry.runtime_data
+    if data.pack:
+        raise ServiceValidationError("A pack download is already running")
+    region, rows, summary = await build_plan(hass, pack_ids, region, include)
+    chosen = [r for r in rows if r.selected and r.offer]
+    if not chosen:
+        await _store(hass).async_remove()
+        return {"started": False, "reason": "Everything in this selection is already in your library."}
+    if not summary["fits"]:
+        raise ServiceValidationError(
+            f"Not enough free space: this needs about {summary['bytes'] / 1e9:.1f} GB plus a safety margin, "
+            f"and {(summary['free_bytes'] or 0) / 1e9:.1f} GB is free in {data.sources[0]}."
+        )
+    await _store(hass).async_save({"packs": pack_ids, "region": region, "include": list(include or [])})
+    data.pack = {"packs": pack_ids, "total": len(chosen), "index": 0, "done": 0, "failed": [], "current": "", "title": ""}
+    data.pack_task = entry.async_create_background_task(hass, _run_pack(hass, entry, chosen), "kiwix pack download")
+    return {"started": True, "books": len(chosen), "bytes": summary["bytes"], "region": region}
+
+
+async def _run_pack(hass: HomeAssistant, entry: KiwixConfigEntry, chosen: list[Row]) -> None:
+    data = entry.runtime_data
+    folder = data.sources[0]
+    ok = 0
+    failed: list[str] = []
+    finished = False
+    try:
+        for index, row in enumerate(chosen, start=1):
+            assert row.offer is not None
+            name = row.offer.file
+            data.pack.update(index=index, current=name, title=row.title)
+            _fire(hass, data)
+            if name in data.downloads:  # something else is already fetching this file
+                continue
+            data.downloads[name] = {"bytes": 0, "total": 0}
+            if await _run_download(hass, data, row.offer.url, name, folder, quiet=True):
+                ok += 1
+            else:
+                failed.append(name)
+            data.pack.update(done=ok, failed=list(failed))
+            _fire(hass, data)
+        finished = True
+    except asyncio.CancelledError:
+        # Cancelled by the user: forget the queue. Cancelled by shutdown or reload: keep it, so it resumes.
+        if data.pack and data.pack.get("cancelled"):
+            finished = True
+            hass.bus.async_fire(EVENT_PACK_FINISHED, {"ok": ok, "failed": failed, "cancelled": True})
+        raise
+    finally:
+        if data.pack and data.pack.get("current"):
+            data.downloads.pop(data.pack["current"], None)
+        data.pack = None
+        data.pack_task = None
+        if finished:
+            await _store(hass).async_remove()
+    hass.bus.async_fire(EVENT_PACK_FINISHED, {"ok": ok, "failed": failed, "cancelled": False})
+    message = f"{ok} of {len(chosen)} books downloaded."
+    if failed:
+        message += " Not downloaded: " + ", ".join(failed) + ". Start the pack again to retry; finished books are skipped."
+    persistent_notification.async_create(
+        hass, message, title="Kiwix starter pack finished", notification_id="kiwix_pack"
+    )
+
+
+async def cancel_pack(hass: HomeAssistant) -> bool:
+    data = get_entry(hass).runtime_data
+    if not data.pack or not data.pack_task:
+        return False
+    data.pack["cancelled"] = True
+    data.pack_task.cancel()
+    return True
+
+
+async def resume_pack(hass: HomeAssistant, entry: KiwixConfigEntry) -> None:
+    """After a restart, carry on with a pack that was interrupted."""
+    saved = await _store(hass).async_load()
+    if not saved:
+        return
+    await asyncio.sleep(RESUME_DELAY)
+    try:
+        result = await start_pack(hass, saved["packs"], saved.get("region"), saved.get("include"))
+        _LOGGER.info("Resuming the interrupted pack download: %s", result)
+    except (HomeAssistantError, ServiceValidationError) as err:
+        _LOGGER.warning("Could not resume the interrupted pack download (%s). Start it again from the panel.", err)
+
+
+async def url_check(hass: HomeAssistant, url: str, folder: str | None = None) -> dict[str, Any]:
+    """What a link to a ZIM would download, and whether the library already has it."""
+    data = get_entry(hass).runtime_data
+    try:
+        name = filename_from_url(url)
+    except DownloadError as err:
+        raise ServiceValidationError(str(err)) from err
+    target = folder or data.sources[0]
+    if target not in data.sources:
+        raise ServiceValidationError(f"{target} is not one of the library folders: {', '.join(data.sources)}")
+
+    size: int | None = None
+    reachable = False
+    try:
+        async with async_get_clientsession(hass).get(
+            url, headers={"User-Agent": USER_AGENT, "Range": "bytes=0-0"}, timeout=ClientTimeout(total=30)
+        ) as resp:
+            reachable = resp.status in (200, 206)
+            span = resp.headers.get("Content-Range", "")
+            if "/" in span and span.rsplit("/", 1)[1].isdigit():
+                size = int(span.rsplit("/", 1)[1])
+            elif resp.status == 200 and resp.headers.get("Content-Length", "").isdigit():
+                size = int(resp.headers["Content-Length"])
+    except (ClientError, TimeoutError):
+        reachable = False
+
+    series, flavour, _date = parse_stem(name.removesuffix(".zim"))
+    installed = installed_identities(await data.backend.async_list_books())
+    same = next((i for i in installed if i.series == series and satisfies(i.flavour, flavour)), None)
+    free = await hass.async_add_executor_job(_disk_free, target)
+    file_exists = await hass.async_add_executor_job(os.path.exists, os.path.join(target, name))
+    return {
+        "file": name,
+        "folder": target,
+        "reachable": reachable,
+        "size_bytes": size,
+        "free_bytes": free,
+        "fits": size is None or free is None or size + FREE_SPACE_MARGIN <= free,
+        "file_exists": file_exists,
+        "already_have": {"title": same.title, "file": same.file} if same else None,
+    }

@@ -56,3 +56,24 @@ download:
       required: false
       selector:
         text:
+download_pack:
+  fields:
+    packs:
+      required: true
+      example: core
+      selector:
+        select:
+          multiple: true
+          options:
+            - core
+            - extended
+            - comprehensive
+    region:
+      required: false
+      example: uk
+      selector:
+        select:
+          options:
+            - us
+            - uk
+            - other

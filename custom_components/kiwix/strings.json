@@ -60,6 +60,14 @@
         "book": { "name": "Book", "description": "The book's id: its file name without .zim." }
       }
     },
+    "download_pack": {
+      "name": "Download starter pack",
+      "description": "Download the books of one or more starter packs, one at a time. Books already in the library, or contained in a bigger edition you have, are skipped. These are suggestions by the project maintainer, not reviewed or endorsed by Kiwix or any medical or emergency organisation.",
+      "fields": {
+        "packs": { "name": "Packs", "description": "core, extended and/or comprehensive." },
+        "region": { "name": "Region", "description": "us, uk or other. Defaults to your Home Assistant country." }
+      }
+    },
     "rescan": {
       "name": "Rescan",
       "description": "Re-read the library folders for new or removed ZIM files."

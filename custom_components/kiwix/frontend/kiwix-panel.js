@@ -21,6 +21,7 @@ const ICON = {
   search: "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   fwd: "M4,11V13H16L10.5,18.5L11.92,19.92L19.84,12L11.92,4.08L10.5,5.5L16,11H4Z",
+  info: "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z",
   home: "M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z",
   check: "M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,16.5L6.5,12L7.91,10.59L11,13.67L16.59,8.09L18,9.5L11,16.5Z",
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
@@ -161,6 +162,35 @@ const STYLE = `
   .hit:hover, .hit.sel { background: var(--secondary-background-color); }
   .hit .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+  .notice { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: var(--secondary-text-color);
+            background: var(--secondary-background-color); border-radius: 10px; padding: 10px 12px; margin: 8px 0 14px; }
+  .notice svg { margin-top: 1px; color: var(--primary-color); }
+  .packhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .packhead select, #linkfolder { padding: 9px 12px; font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
+                                  border: 1px solid var(--divider-color); border-radius: 20px; }
+  .packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .pack { text-align: left; font: inherit; color: inherit; background: var(--card-background-color); cursor: pointer; padding: 14px;
+          border: 1px solid var(--divider-color); border-radius: 12px; transition: border-color .15s, box-shadow .15s; }
+  .pack:hover:not(:disabled) { border-color: var(--primary-color); }
+  .pack.sel { border-color: var(--primary-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 30%, transparent); }
+  .pack:disabled { opacity: .55; cursor: default; }
+  .pack .t { font-weight: 500; margin-bottom: 4px; }
+  .plansum { margin-top: 16px; font-size: 15px; }
+  .packgo { margin: 12px 0 4px; }
+  .prow { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--divider-color); }
+  .pstat { flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+           background: var(--secondary-background-color); color: var(--secondary-text-color); }
+  .pstat.download, .pstat.downloading { background: color-mix(in srgb, var(--primary-color) 16%, transparent); color: var(--primary-color); }
+  .pstat.installed, .pstat.covered, .pstat.superseded { background: color-mix(in srgb, var(--success-color, #43a047) 16%, transparent); color: var(--success-color, #43a047); }
+  .pstat.not_found { background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent); color: var(--error-color, #db4437); }
+  .pbody { flex: 1; min-width: 0; }
+  .pbody .t { font-weight: 500; line-height: 1.3; }
+  .psize { flex: none; font-variant-numeric: tabular-nums; color: var(--secondary-text-color); font-size: 13px; }
+  .force { flex: none; font-size: 13px; color: var(--secondary-text-color); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .packrun { margin-top: 16px; padding: 14px; border: 1px solid var(--divider-color); border-radius: 12px; }
+  .packrun .bar { margin: 8px 0 4px; } .bar.thin { height: 5px; }
+  .packrun .btn { margin-top: 12px; }
+  .linkres { margin-top: 14px; padding: 14px; border: 1px solid var(--divider-color); border-radius: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
   .shelfbar { display: flex; align-items: center; gap: 12px; max-width: 760px; margin: 0 auto 6px; }
   .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 22px; overflow: hidden; flex: none; background: var(--card-background-color); }
   .seg button { background: none; border: 0; color: var(--secondary-text-color); padding: 9px 12px; cursor: pointer; display: inline-flex; }
@@ -254,7 +284,7 @@ class KiwixPanel extends HTMLElement {
     if (this._started) return;
     this._started = true;
     this._build();
-    for (const evt of ["kiwix_download_progress", "kiwix_download_finished"]) {
+    for (const evt of ["kiwix_download_progress", "kiwix_download_finished", "kiwix_pack_progress", "kiwix_pack_finished"]) {
       this._hass.connection
         .subscribeEvents((e) => this._onEvent(e), evt)
         .then((u) => (this._started ? this._unsubs.push(u) : u()));
@@ -299,13 +329,25 @@ class KiwixPanel extends HTMLElement {
 
   _onEvent(e) {
     const d = e.data;
+    if (e.event_type === "kiwix_pack_progress") {
+      if (this._lib) this._lib.pack = d;
+      this._renderPacks();
+      return;
+    }
+    if (e.event_type === "kiwix_pack_finished") {
+      if (this._lib) this._lib.pack = null;
+      this._toast(d.cancelled ? "Pack download stopped" : d.failed.length ? `${d.ok} books downloaded, ${d.failed.length} failed` : `Pack downloaded: ${d.ok} books`, d.failed.length > 0);
+      this._loadLibrary();
+      this._loadPlan();
+      return;
+    }
     if (e.event_type === "kiwix_download_progress") {
       if (this._lib) this._lib.downloads[d.file] = { bytes: d.bytes, total: d.total };
       this._updateProgress();
       return;
     }
     if (this._lib) delete this._lib.downloads[d.file];
-    this._toast(d.ok ? `${d.file} is ready to read` : `Download failed: ${d.error}`, !d.ok);
+    if (!this._lib?.pack) this._toast(d.ok ? `${d.file} is ready to read` : `Download failed: ${d.error}`, !d.ok);
     if (d.ok && this._catalog) this._catalog.results.forEach((r) => { if (r.file === d.file) r.installed = true; });
     this._loadLibrary();
   }
@@ -322,6 +364,14 @@ class KiwixPanel extends HTMLElement {
       const label = el.parentElement.querySelector("[data-label]");
       if (label) label.textContent = `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}`;
     });
+    const pack = this._lib?.pack;
+    if (pack) {   // overall bar: finished books plus the fraction of the current one
+      const cur = downloads[pack.current];
+      const frac = cur && cur.total ? cur.bytes / cur.total : 0;
+      const pct = Math.min(100, ((Math.max(0, pack.index - 1) + frac) / pack.total) * 100);
+      const bar = this.shadowRoot.querySelector("[data-packbar]");
+      if (bar) bar.firstElementChild.style.width = `${pct}%`;
+    }
     this.shadowRoot.querySelectorAll("[data-pct]").forEach((el) => {
       const p = downloads[el.dataset.pct];
       if (p && p.total) el.textContent = `${Math.floor((p.bytes * 100) / p.total)}%`;
@@ -389,6 +439,7 @@ class KiwixPanel extends HTMLElement {
   _renderGet() {
     if (!this._shell) {
       this._view().innerHTML = `
+        <div id="packs"></div><div id="linkcard"></div>
         <div class="card"><h2>Find content in the Kiwix catalog</h2>
           <div class="sub" style="margin-bottom:14px">Names ending in <b>mini</b> or <b>no pictures</b> are small. A full Wikipedia is tens of GB.</div>
           <form class="row-form" id="catalog-form">
@@ -401,7 +452,10 @@ class KiwixPanel extends HTMLElement {
       this._view().querySelector("#catalog-form").addEventListener("submit", (e) => { e.preventDefault(); run(this._view().querySelector("#q").value.trim()); });
       this._view().querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => { this._view().querySelector("#q").value = c.dataset.q; run(c.dataset.q); }));
       this._shell = true;
+      this._initPacks();
     }
+    this._renderPacks();
+    this._renderLink();
     this._renderCatalogResults();
   }
 
@@ -459,6 +513,210 @@ class KiwixPanel extends HTMLElement {
     } catch (err) { this._toast(err.message, true); }
     delete this._busy[r.file];
     this._renderCatalogResults();
+  }
+
+  /* ---------- Get content: starter packs ----------
+   * A pack is a suggested list of books. Packs overlap, so the plan below says, for every book,
+   * whether it will be downloaded or why it will not (you have it, a bigger edition or a larger
+   * collection you have already contains it, or another book in this selection does). */
+  async _initPacks() {
+    this._renderPacks();
+    try {
+      this._packs = this._packs || (await this._ws({ type: "kiwix/packs" }));
+      if (!this._region) {
+        let saved = null;
+        try { saved = localStorage.getItem("kiwix.region"); } catch { /* storage may be blocked */ }
+        this._region = saved && this._packs.regions.some((r) => r.id === saved) ? saved : this._packs.default_region;
+      }
+    } catch (err) { this._packsError = err.message; }
+    this._renderPacks();
+  }
+
+  async _loadPlan() {
+    if (!this._packSel) { this._plan = null; this._renderPacks(); return; }
+    const key = `${this._packSel}|${this._region}`;
+    this._plan = { loading: true };
+    this._renderPacks();
+    try {
+      const res = await this._ws({ type: "kiwix/pack_plan", packs: [this._packSel], region: this._region, include: [...(this._include || [])] });
+      if (key !== `${this._packSel}|${this._region}`) return; // the choice changed meanwhile
+      this._plan = res;
+    } catch (err) { this._plan = { error: err.message }; }
+    this._renderPacks();
+  }
+
+  _renderPacks() {
+    const el = this._view()?.querySelector("#packs");
+    if (!el) return;
+    const P = this._packs;
+    if (!P) {
+      el.innerHTML = `<div class="card"><h2>Starter packs</h2><div class="empty ${this._packsError ? "err" : ""}">${esc(this._packsError || "Loading…")}</div></div>`;
+      return;
+    }
+    const run = this._lib?.pack;
+    const plan = this._plan;
+    el.innerHTML = `<div class="card">
+      <h2>Starter packs</h2>
+      <div class="notice">${icon("info", 18)}<span>${esc(P.disclaimer)}</span></div>
+      <div class="packhead"><label for="region">Where are you?</label>
+        <select id="region" ${run ? "disabled" : ""}>${P.regions.map((r) => `<option value="${esc(r.id)}" ${r.id === this._region ? "selected" : ""}>${esc(r.title)}</option>`).join("")}</select>
+        <span class="sub">Some books are written for one country.</span></div>
+      <div class="packs">${P.packs.map((p) => `
+        <button class="pack ${p.id === this._packSel ? "sel" : ""}" data-pack="${esc(p.id)}" aria-pressed="${p.id === this._packSel}" ${run ? "disabled" : ""}>
+          <div class="t">${esc(p.title)}</div><div class="sub">${esc(p.summary)}</div></button>`).join("")}</div>
+      ${run ? this._packRunHtml(run) : this._planHtml(plan)}
+    </div>`;
+    const $ = (s) => el.querySelector(s);
+    el.querySelectorAll("[data-pack]").forEach((b) => b.addEventListener("click", () => {
+      this._packSel = this._packSel === b.dataset.pack ? null : b.dataset.pack;
+      this._include = new Set();
+      this._loadPlan();
+    }));
+    $("#region")?.addEventListener("change", (e) => {
+      this._region = e.target.value;
+      try { localStorage.setItem("kiwix.region", this._region); } catch { /* storage may be blocked */ }
+      this._include = new Set();
+      this._loadPlan();
+    });
+    el.querySelectorAll("[data-force]").forEach((c) => c.addEventListener("change", () => {
+      this._include = this._include || new Set();
+      if (c.checked) this._include.add(c.dataset.force); else this._include.delete(c.dataset.force);
+      clearTimeout(this._forceTimer);
+      this._forceTimer = setTimeout(() => this._loadPlan(), 150);
+    }));
+    $("#packgo")?.addEventListener("click", () => this._startPack());
+    $("#packcancel")?.addEventListener("click", () => this._cancelPack());
+    this._updateProgress();
+  }
+
+  _packRunHtml(run) {
+    const p = (this._lib?.downloads || {})[run.current];
+    return `<div class="packrun">
+      <div class="t">Downloading book ${run.index} of ${run.total}${run.failed?.length ? ` · ${run.failed.length} failed` : ""}</div>
+      <div class="sub">${esc(run.title || run.current || "Starting…")}</div>
+      <div class="bar" data-packbar><div style="width:0%"></div></div>
+      <div class="bar thin ${p && p.total ? "" : "wait"}" data-progress="${esc(run.current || "")}"><div style="width:0%"></div></div>
+      <div class="sub" data-label>${p && p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</div>
+      <div class="sub">Books download one at a time. You can leave this page. If Home Assistant restarts, it carries on.</div>
+      <button class="btn quiet" id="packcancel">Stop</button></div>`;
+  }
+
+  _planHtml(plan) {
+    if (!this._packSel) return `<div class="sub" style="margin-top:14px">Pick a pack to see exactly what it would download, and what you already have.</div>`;
+    if (!plan || plan.loading) return `<div class="empty">Checking what you already have…</div>`;
+    if (plan.error) return `<div class="err" style="margin-top:14px">${esc(plan.error)}</div>`;
+    const s = plan.summary;
+    const rows = plan.rows;
+    const STATUS = {
+      download: ["Will download", "download"], downloading: ["Downloading now", "download"], upgrade: ["Bigger edition", "check"],
+      installed: ["You have it", "check"], covered: ["Already covered", "check"], superseded: ["Part of another", "check"], not_found: ["Not found", "close"],
+    };
+    const row = (r) => {
+      const [label, ic] = STATUS[r.status];
+      const can = r.url && ["upgrade", "covered", "superseded"].includes(r.status);
+      const key = `${r.series}:${r.flavour}`;
+      return `<div class="prow ${r.status}"><span class="pstat ${r.status}" title="${esc(label)}">${icon(ic, 16)}</span>
+        <div class="pbody"><div class="t">${esc(r.title)}</div>
+          <div class="sub">${esc(r.reason || (r.flavour ? `${r.flavour} edition` : ""))}</div></div>
+        <div class="psize">${r.size_bytes && (r.selected || r.status === "upgrade") ? fmtBytes(r.size_bytes) : ""}</div>
+        ${can ? `<label class="force"><input type="checkbox" data-force="${esc(key)}" ${r.selected ? "checked" : ""}> Download anyway</label>` : ""}</div>`;
+    };
+    const group = (title, list) => (list.length ? `<div class="section-title">${title} (${list.length})</div>${list.map(row).join("")}` : "");
+    const todo = rows.filter((r) => r.selected);
+    const optional = rows.filter((r) => !r.selected && r.status === "upgrade");
+    const have = rows.filter((r) => !r.selected && ["installed", "covered", "superseded", "downloading"].includes(r.status));
+    const missing = rows.filter((r) => r.status === "not_found");
+    const none = s.to_download === 0;
+    return `<div class="plansum">
+        ${none ? `<b>Nothing to download.</b> Everything in this pack is already in your library.`
+               : `<b>${s.to_download} ${s.to_download === 1 ? "book" : "books"} to download</b> · ${fmtBytes(s.bytes)}`}
+        <span class="sub"> · ${s.already_have} you already have or that are covered${s.free_bytes != null ? ` · ${fmtBytes(s.free_bytes)} free` : ""}</span></div>
+      ${!s.fits ? `<div class="warn">This needs about ${fmtBytes(s.bytes + 256 * 1024 * 1024)} including a safety margin, but only ${fmtBytes(s.free_bytes)} is free. Pick a smaller pack or free some space.</div>` : ""}
+      <div class="packgo"><button class="btn" id="packgo" ${none || !s.fits ? "disabled" : ""}>${icon("download", 18)}${none ? "Nothing to download" : `Download ${s.to_download} ${s.to_download === 1 ? "book" : "books"} (${fmtBytes(s.bytes)})`}</button></div>
+      ${group("To download", todo)}${group("Optional: bigger editions", optional)}${group("You already have these", have)}${group("Not in the catalog right now", missing)}`;
+  }
+
+  async _startPack() {
+    try {
+      const res = await this._ws({ type: "kiwix/pack_start", packs: [this._packSel], region: this._region, include: [...(this._include || [])] });
+      this._toast(res.started ? `Downloading ${res.books} books, one at a time` : res.reason);
+    } catch (err) { this._toast(err.message, true); }
+    await this._loadLibrary();
+    this._loadPlan();
+  }
+
+  async _cancelPack() {
+    if (!confirm("Stop the pack download? Books already downloaded stay, and a partly downloaded book can resume later.")) return;
+    try { await this._ws({ type: "kiwix/pack_cancel" }); } catch (err) { this._toast(err.message, true); }
+  }
+
+  /* ---------- Get content: download from a link ---------- */
+  _renderLink() {
+    const el = this._view()?.querySelector("#linkcard");
+    if (!el) return;
+    const c = this._link || {};
+    // A download event re-renders this card; keep whatever is being typed, and the cursor in the box.
+    const box = el.querySelector("#linkurl");
+    const typed = box ? box.value : undefined;
+    const hadFocus = box && this.shadowRoot.activeElement === box;
+    const sources = this._lib?.sources || [];
+    const r = c.result;
+    const downloads = this._lib?.downloads || {};
+    const busy = r && downloads[r.file];
+    const installedNow = r && this._lib?.books?.some((b) => b.file === r.file);
+    let body = "";
+    if (c.checking) body = `<div class="empty">Checking the link…</div>`;
+    else if (c.error) body = `<div class="err" style="margin-top:12px">${esc(c.error)}</div>`;
+    else if (r) {
+      const blocked = r.file_exists || installedNow;
+      body = `<div class="linkres">
+        <div class="t">${esc(r.file)}</div>
+        <div class="sub">${r.size_bytes ? fmtBytes(r.size_bytes) : "size unknown"} · saves to ${esc(r.folder)}${r.free_bytes != null ? ` · ${fmtBytes(r.free_bytes)} free` : ""}</div>
+        ${!r.reachable ? `<div class="warn">This link did not answer just now. You can still try; the download reports any problem.</div>` : ""}
+        ${r.file_exists || installedNow ? `<div class="warn">A file with this name is already in the library, so it will not be downloaded again.</div>` : ""}
+        ${r.already_have && !r.file_exists ? `<div class="warn">You already have “${esc(r.already_have.title)}” (${esc(r.already_have.file)}), which looks like the same book, possibly another date. Downloading adds a second copy.</div>` : ""}
+        ${!r.fits ? `<div class="warn">Not enough free space for this file.</div>` : ""}
+        ${busy ? `<div class="bar ${busy.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${busy.total ? Math.floor((busy.bytes * 100) / busy.total) : 0}%"></div></div>
+            <div class="sub" data-label>${busy.total ? `${fmtBytes(busy.bytes)} of ${fmtBytes(busy.total)}` : "Starting…"}</div>`
+          : installedNow ? `<span class="badge ok">${icon("check", 14)}In your library</span>`
+          : `<button class="btn" id="linkgo" ${blocked || !r.fits ? "disabled" : ""}>${icon("download", 18)}${r.already_have ? "Download anyway" : "Download"}</button>`}
+      </div>`;
+    }
+    el.innerHTML = `<div class="card"><h2>Download from a link</h2>
+      <div class="sub" style="margin-bottom:14px">Paste an <b>https</b> link to a <b>.zim</b> file, for example from
+        <a href="https://download.kiwix.org/zim/" target="_blank" rel="noopener noreferrer">download.kiwix.org</a> or any other source. The file is checked against your library first,
+        so a book you already have is not downloaded twice. You are responsible for checking the licence of what you download.</div>
+      <form class="row-form" id="link-form">
+        <div class="searchbox" style="min-width:240px">${icon("search")}<input id="linkurl" placeholder="https://example.org/books/title_en_all_2026-01.zim" aria-label="Link to a ZIM file" value="${esc(typed ?? c.url ?? "")}" autocomplete="off"></div>
+        ${sources.length > 1 ? `<select id="linkfolder" aria-label="Folder">${sources.map((s) => `<option value="${esc(s.path)}" ${s.path === c.folder ? "selected" : ""}>${esc(s.path)}</option>`).join("")}</select>` : ""}
+        <button class="btn" ${c.checking ? "disabled" : ""}>Check</button></form>${body}</div>`;
+    if (hadFocus) { const n = el.querySelector("#linkurl"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+    el.querySelector("#link-form").addEventListener("submit", (e) => { e.preventDefault(); this._checkLink(); });
+    el.querySelector("#linkgo")?.addEventListener("click", () => this._downloadLink());
+    this._updateProgress();
+  }
+
+  async _checkLink() {
+    const el = this._view().querySelector("#linkcard");
+    const url = el.querySelector("#linkurl").value.trim();
+    const folder = el.querySelector("#linkfolder")?.value;
+    if (!url) return;
+    this._link = { url, folder, checking: true };
+    this._renderLink();
+    try {
+      this._link = { url, folder, result: await this._ws({ type: "kiwix/url_check", url, ...(folder ? { folder } : {}) }) };
+    } catch (err) { this._link = { url, folder, error: err.message }; }
+    this._renderLink();
+  }
+
+  async _downloadLink() {
+    const { url, folder, result } = this._link;
+    try {
+      await this._ws({ type: "kiwix/download", url, ...(folder ? { folder } : {}) });
+      this._toast(`Downloading ${result.file}`);
+      if (this._lib) this._lib.downloads[result.file] = this._lib.downloads[result.file] || { bytes: 0, total: 0 };
+    } catch (err) { this._toast(err.message, true); }
+    this._renderLink();
   }
 
   /* ---------- Read: shelf of books, optional search ---------- */

@@ -7,7 +7,8 @@ Offline reference library for Home Assistant. Reads Kiwix ZIM archives, shows th
 What works today:
 
 - A **Kiwix** sidebar panel (admins only):
-  - **Get content** searches the online Kiwix catalog; download progress shows on the row you clicked.
+  - **Get content** has three ways in. **Starter packs** are suggested sets of books (small, extended, comprehensive) that you can tune to your country; the panel shows what each would download and what you already have, so nothing is downloaded twice. **Download from a link** takes any https link to a `.zim` file. **Search the catalog** finds anything else. Download progress shows where you clicked.
+  - Starter packs are the maintainer's suggestions, not reviewed or endorsed by Kiwix or any medical or emergency organisation. See [docs/OUTAGE_PACKS.md](docs/OUTAGE_PACKS.md). The lists live in `packs.json`; change them with a pull request.
   - **Read** is a shelf of your books, shown as a grid, a list or a cover flow carousel. Opening a book shows its real pages, with their own styles and images, in a sandboxed frame; search is optional. Back and Forward step through the pages you read, Home returns to the shelf, the book name in the breadcrumb opens its front page, and each book remembers where you stopped ("Continue: ..."). Shortcuts: `/` to search, Alt+Left and Alt+Right for back and forward.
   - **Library** lists your books and storage and lets you delete books.
 - `kiwix.lookup` returns the opening sentences of the best match for a topic, with alternatives. No AI model needed.

@@ -19,6 +19,23 @@ article's picture box appears blank. For medicine, where diagrams matter, the pi
 `wikipedia_en_medicine_maxi` (about 1.9 GB, against 1.0 GB for `nopic` and 174 MB for `mini`).
 Start with the smallest tier and add to it.
 
+## How packs avoid downloading things twice
+
+Packs overlap, so the panel plans before it downloads and says why each book is or is not fetched:
+
+- a book you already have is skipped (an older date still counts; it only notes a newer one exists);
+- a bigger edition contains a smaller one: if you have the WikiMed *with pictures* edition, the *mini* and
+  *no pictures* editions are not downloaded;
+- a collection you already have covers the books inside it: all of Wikipedia covers the "best 50,000" and WikiMed;
+- inside one selection the same applies: choosing Extended on top of Small downloads the full WikiMed text
+  once, not the mini as well;
+- a smaller edition you hold is offered as an optional upgrade, never downloaded unless you tick it;
+- "Download anyway" is there if you want a covered book regardless.
+
+Books tied to a country (for example Ready.gov for the US, Be Ready and the NHS for the UK) depend on the
+region you pick. The catalog had official preparedness guides only for the US and the UK when this was written.
+The lists live in `custom_components/kiwix/packs.json`.
+
 ## Tier 1: Core (1.3 GB)
 
 Fits on any USB stick. Practical first aid, water, food, shelter and repair.

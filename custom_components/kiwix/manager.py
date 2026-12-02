@@ -30,6 +30,8 @@ class KiwixData:
     backend: KiwixBackend
     sources: list[str]
     downloads: dict[str, dict[str, int]] = field(default_factory=dict)  # file -> {bytes, total}
+    pack: dict[str, Any] | None = None  # the pack download in progress, if any (see pack_manager.py)
+    pack_task: Any = None
 
 
 type KiwixConfigEntry = ConfigEntry[KiwixData]
@@ -101,7 +103,10 @@ def start_download(hass: HomeAssistant, url: str, folder: str | None) -> dict[st
     return {"started": True, "file": name, "folder": target}
 
 
-async def _run_download(hass: HomeAssistant, data: KiwixData, url: str, name: str, folder: str) -> None:
+async def _run_download(
+    hass: HomeAssistant, data: KiwixData, url: str, name: str, folder: str, quiet: bool = False
+) -> bool:
+    """Download one book. Returns True on success; failures are reported, not raised."""
     last_bucket = -1
 
     def progress(done: int, total: int) -> None:
@@ -114,6 +119,8 @@ async def _run_download(hass: HomeAssistant, data: KiwixData, url: str, name: st
 
     def finish(ok: bool, error: str = "") -> None:
         hass.bus.async_fire(EVENT_DOWNLOAD_FINISHED, {"file": name, "ok": ok, "error": error})
+        if quiet:  # a pack download reports once, at the end
+            return
         if ok:
             persistent_notification.async_create(
                 hass, f"{name} is ready in {folder}.", title="Kiwix download finished", notification_id=f"kiwix_{name}"
@@ -130,13 +137,15 @@ async def _run_download(hass: HomeAssistant, data: KiwixData, url: str, name: st
         _LOGGER.warning("Download of %s failed: %s", name, err)
         data.downloads.pop(name, None)
         finish(False, str(err))
+        return False
     except Exception:
         _LOGGER.exception("Unexpected error downloading %s", name)
         data.downloads.pop(name, None)
         finish(False, "unexpected error, see the Home Assistant log")
-    else:
-        data.downloads.pop(name, None)
-        finish(True)
+        return False
+    data.downloads.pop(name, None)
+    finish(True)
+    return True
 
 
 async def delete_book(hass: HomeAssistant, book: str) -> str:
@@ -179,8 +188,13 @@ async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
                 "description": b.description,
                 "icon": b.icon,
                 "main_path": b.main_path,
+                "name": b.name,
+                "flavour": b.flavour,
+                "date": b.date,
+                "pictures": b.pictures,
             }
             for b in books
         ],
         "downloads": {name: dict(progress) for name, progress in data.downloads.items()},
+        "pack": dict(data.pack) if data.pack else None,
     }

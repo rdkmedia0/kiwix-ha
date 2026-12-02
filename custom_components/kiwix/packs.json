@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "regions": [
+    {"id": "us", "title": "United States", "countries": ["US"]},
+    {"id": "uk", "title": "United Kingdom", "countries": ["GB"]},
+    {"id": "other", "title": "Another country (no local guides yet)", "countries": []}
+  ],
+  "disclaimer": "Starter packs are suggestions by this project's maintainer. They have not been reviewed or endorsed by Kiwix or by any medical or emergency organisation. Medical books are reference material, not a substitute for a clinician. Check anything you rely on.",
+  "packs": [
+    {
+      "id": "core",
+      "title": "Starter: small and practical",
+      "summary": "Field medicine, water, food, shelter, repair and radio. Fits on any USB stick.",
+      "includes": [],
+      "items": [
+        {"series": "zimgit-medicine_en", "title": "Field and emergency medicine books"},
+        {"series": "wikipedia_en_medicine", "flavour": "mini", "title": "WikiMed: the start of each medical article, no pictures", "covered_by": ["wikipedia_en_all"]},
+        {"series": "zimgit-water_en", "title": "Collecting and purifying water"},
+        {"series": "zimgit-food-preparation_en", "title": "Preparing and preserving food"},
+        {"series": "usda-2015_en", "title": "USDA guide to home canning"},
+        {"series": "zimgit-post-disaster_en", "title": "Post-disaster resource library"},
+        {"series": "zimgit-knots_en", "title": "Knots, ladders and sutures"},
+        {"series": "wikiciv_en_all", "flavour": "maxi", "title": "Rebuilding technology from scratch"},
+        {"series": "restarters_en_all", "flavour": "maxi", "title": "How things work and how to fix them"},
+        {"series": "ham.stackexchange.com_en_all", "title": "Amateur radio Q&A"},
+        {"series": "wikivet.net_en_all", "flavour": "maxi", "title": "Veterinary medicine"},
+        {"series": "irp.fas.org_en_military-medicine", "title": "Military medicine manuals"}
+      ],
+      "regional": {
+        "uk": [
+          {"series": "nhs.uk_en_medicines", "title": "NHS Medicines A to Z: how medicines work, doses and warnings"},
+          {"series": "beready.campaign.gov.uk_en_all", "title": "Be Ready (UK government): preparing for emergencies"}
+        ]
+      }
+    },
+    {
+      "id": "extended",
+      "title": "Starter: extended",
+      "summary": "Adds full medical articles, repair guides, building, growing food and textbooks. Includes the small pack.",
+      "includes": ["core"],
+      "items": [
+        {"series": "wikipedia_en_medicine", "flavour": "nopic", "title": "WikiMed: full medical articles, no pictures", "covered_by": ["wikipedia_en_all"]},
+        {"series": "ifixit_en_all", "title": "iFixit repair guides"},
+        {"series": "appropedia_en_all", "flavour": "maxi", "title": "Sustainable building, water, energy and sanitation"},
+        {"series": "cd3wdproject.org_en_all", "title": "900+ technical documents on appropriate technology"},
+        {"series": "gardening.stackexchange.com_en_all", "title": "Growing food Q&A"},
+        {"series": "woodworking.stackexchange.com_en_all", "title": "Woodworking Q&A"},
+        {"series": "bicycles.stackexchange.com_en_all", "title": "Bicycle repair Q&A"},
+        {"series": "medicalsciences.stackexchange.com_en_all", "title": "Medical Q&A"},
+        {"series": "wikibooks_en_all", "flavour": "nopic", "title": "Open textbooks and manuals"},
+        {"series": "wikipedia_en_top", "flavour": "nopic", "title": "The best 50,000 Wikipedia articles, no pictures", "covered_by": ["wikipedia_en_all"]}
+      ],
+      "regional": {
+        "us": [
+          {"series": "ready.gov_en_all", "title": "Ready.gov (US government): plan ahead for disasters"},
+          {"series": "medlineplus.gov_en_all", "title": "MedlinePlus (US National Library of Medicine): patient health information"}
+        ]
+      }
+    },
+    {
+      "id": "comprehensive",
+      "title": "Starter: comprehensive (very large)",
+      "summary": "Adds all of English Wikipedia without pictures, electronics Q&A and Gutenberg agriculture and medicine books. Includes the extended pack. Tens of GB.",
+      "includes": ["extended"],
+      "items": [
+        {"series": "wikipedia_en_all", "flavour": "nopic", "title": "All of English Wikipedia, no pictures"},
+        {"series": "electronics.stackexchange.com_en_all", "title": "Electronics Q&A"},
+        {"series": "gutenberg_en_lcc-s", "title": "Project Gutenberg: agriculture books", "covered_by": ["gutenberg_en_all"]},
+        {"series": "gutenberg_en_lcc-r", "title": "Project Gutenberg: medicine books", "covered_by": ["gutenberg_en_all"]}
+      ]
+    }
+  ]
+}

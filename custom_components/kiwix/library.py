@@ -29,6 +29,12 @@ class Book:
     icon: str = ""  # data: URL of the 48 px illustration, or ""
     main_path: str = ""  # entry the book opens on
     articles: int = 0  # readable pages (entry_count also counts images and stylesheets); 0 = unknown
+    # The ZIM's own identity, which matches the Kiwix catalog: `name` is the series (for example
+    # wikipedia_en_medicine), `flavour` the edition (mini, nopic, maxi, or ""), `date` as published.
+    name: str = ""
+    flavour: str = ""
+    date: str = ""
+    pictures: bool | None = None  # from the _pictures:yes|no tag; None = unknown
 
 
 @dataclass(frozen=True)
@@ -84,7 +90,10 @@ class ZimLibrary:
                     continue
                 try:
                     archive = Archive(str(file))
-                    meta = {k: _meta(archive, k) for k in ("Title", "Language", "Description", "Counter")}
+                    meta = {
+                        k: _meta(archive, k)
+                        for k in ("Title", "Language", "Description", "Counter", "Name", "Flavour", "Date", "Tags")
+                    }
                     books[book_id] = Book(
                         id=book_id,
                         path=str(file),
@@ -96,6 +105,10 @@ class ZimLibrary:
                         description=meta["Description"],
                         icon=_icon(archive),
                         articles=_articles(meta["Counter"]),
+                        name=meta["Name"],
+                        flavour=meta["Flavour"],
+                        date=meta["Date"],
+                        pictures=_pictures(meta["Tags"]),
                         main_path=archive.main_entry.get_redirect_entry().path
                         if archive.has_main_entry and archive.main_entry.is_redirect
                         else (archive.main_entry.path if archive.has_main_entry else ""),
@@ -219,6 +232,16 @@ class ZimLibrary:
         except KeyError:
             return None
         return Article(book, entry.path, entry.title, bytes(item.content).decode("utf-8", "replace"))
+
+
+def _pictures(tags: str) -> bool | None:
+    """True or False from the ZIM's `_pictures:yes|no` tag, None when it has no such tag."""
+    for tag in tags.split(";"):
+        if tag.strip().lower() == "_pictures:no":
+            return False
+        if tag.strip().lower() == "_pictures:yes":
+            return True
+    return None
 
 
 def _articles(counter: str) -> int:

@@ -7,9 +7,10 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import manager
+from . import manager, pack_manager
 from .backend import LibzimBackend
 from .const import (
     CONF_SOURCES,
@@ -17,6 +18,7 @@ from .const import (
     DOMAIN,
     SERVICE_DELETE,
     SERVICE_DOWNLOAD,
+    SERVICE_DOWNLOAD_PACK,
     SERVICE_LOOKUP,
     SERVICE_RESCAN,
     SERVICE_SEARCH_CATALOG,
@@ -37,6 +39,13 @@ LOOKUP_SCHEMA = vol.Schema(
 )
 DOWNLOAD_SCHEMA = vol.Schema({vol.Required("url"): str, vol.Optional("folder"): str})
 DELETE_SCHEMA = vol.Schema({vol.Required("book"): str})
+PACK_SCHEMA = vol.Schema(
+    {
+        vol.Required("packs"): vol.All(cv.ensure_list, [str], vol.Length(min=1)),
+        vol.Optional("region"): str,
+        vol.Optional("include", default=[]): vol.All(cv.ensure_list, [str]),
+    }
+)
 CATALOG_SCHEMA = vol.Schema(
     {
         vol.Required("query"): vol.All(str, vol.Length(min=1)),
@@ -61,6 +70,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def delete(call: ServiceCall) -> dict[str, Any]:
         return {"deleted": await manager.delete_book(hass, call.data["book"])}
 
+    async def download_pack(call: ServiceCall) -> dict[str, Any]:
+        return await pack_manager.start_pack(hass, call.data["packs"], call.data.get("region"), call.data["include"])
+
     async def search_catalog(call: ServiceCall) -> dict[str, Any]:
         results = await manager.search_catalog(hass, call.data["query"], call.data.get("language"), call.data["count"])
         return {"results": results}
@@ -70,6 +82,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     reg(DOMAIN, SERVICE_RESCAN, rescan)
     reg(DOMAIN, SERVICE_DOWNLOAD, download, schema=DOWNLOAD_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_DELETE, delete, schema=DELETE_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_DOWNLOAD_PACK, download_pack, schema=PACK_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SEARCH_CATALOG, search_catalog, schema=CATALOG_SCHEMA, supports_response=SupportsResponse.ONLY)
     async_register_websocket_api(hass)
     return True
@@ -86,6 +99,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KiwixConfigEntry) -> boo
     entry.runtime_data = KiwixData(backend, sources)
     entry.async_on_unload(entry.add_update_listener(_reload_on_options))
     await async_register_panel(hass)
+    entry.async_create_background_task(hass, pack_manager.resume_pack(hass, entry), "kiwix pack resume")
     return True
 
 

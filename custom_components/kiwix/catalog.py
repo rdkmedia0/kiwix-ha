@@ -54,6 +54,19 @@ def parse_feed(xml_text: str) -> list[CatalogEntry]:
     return entries
 
 
+async def async_entries_by_name(session: ClientSession, name: str) -> list[CatalogEntry]:
+    """Every edition of one series (for example wikipedia_en_medicine: mini, nopic and maxi)."""
+    params = {"name": name, "count": "50"}
+    async with session.get(
+        CATALOG_URL, params=params, headers={"User-Agent": USER_AGENT}, timeout=ClientTimeout(total=30)
+    ) as resp:
+        resp.raise_for_status()
+        body = await resp.content.read(MAX_FEED_BYTES + 1)
+    if len(body) > MAX_FEED_BYTES:
+        raise ValueError("catalog response too large")
+    return parse_feed(body.decode("utf-8", "replace"))
+
+
 async def async_search_catalog(
     session: ClientSession, query: str, lang: str | None = None, count: int = 10
 ) -> list[CatalogEntry]:
