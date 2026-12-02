@@ -3,6 +3,8 @@
 DOMAIN = "kiwix"
 
 CONF_SOURCES = "sources"
+CONF_AI_TOOLS = "ai_tools"  # offer the library to AI assistants as tools
+CONF_AI_AGENT = "ai_agent"  # conversation agent that writes the answers to "kiwix, tell me about ..."
 CONF_VOICE = "voice"  # answer "look up X" by voice, no setup needed
 
 # Sent with every request to Kiwix's servers so they can see who is calling and where to reach us.

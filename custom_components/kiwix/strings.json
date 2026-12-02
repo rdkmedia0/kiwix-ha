@@ -4,8 +4,8 @@
       "user": {
         "title": "Kiwix library",
         "description": "{sources_help}",
-        "data": { "sources": "Library folders", "voice": "Answer \"look up ...\" by voice" },
-        "data_description": { "voice": "Lets your voice assistants answer things like \"look up Mercury\" from your offline books. Needs no automation or other setup. Turn off to remove it." }
+        "data": { "sources": "Library folders", "voice": "Answer \"kiwix, tell me about ...\" by voice", "ai_tools": "Offer the library to AI assistants", "ai_agent": "AI assistant that writes the spoken answers" },
+        "data_description": { "voice": "Lets your voice assistants answer things like \"Kiwix, tell me about Mercury\" from your offline books. Needs no automation or other setup. Turn off to remove it.", "ai_tools": "Adds a \"Kiwix library\" tool set that an AI assistant you have set up (Ollama, OpenAI, Google, Anthropic and others) can use to search and read your books, so it can summarise and answer follow-ups. After turning this on, tick \"Kiwix library\" in that assistant's settings.", "ai_agent": "Optional. Choose an AI assistant you have set up and spoken answers to \"Kiwix, tell me about ...\" are written by it from the article text, instead of reading the opening sentences. Leave empty to read the opening of the article." }
       }
     },
     "error": {
@@ -19,8 +19,8 @@
       "init": {
         "title": "Kiwix library",
         "description": "{sources_help}",
-        "data": { "sources": "Library folders", "voice": "Answer \"look up ...\" by voice" },
-        "data_description": { "voice": "Lets your voice assistants answer things like \"look up Mercury\" from your offline books. Needs no automation or other setup. Turn off to remove it." }
+        "data": { "sources": "Library folders", "voice": "Answer \"kiwix, tell me about ...\" by voice", "ai_tools": "Offer the library to AI assistants", "ai_agent": "AI assistant that writes the spoken answers" },
+        "data_description": { "voice": "Lets your voice assistants answer things like \"Kiwix, tell me about Mercury\" from your offline books. Needs no automation or other setup. Turn off to remove it.", "ai_tools": "Adds a \"Kiwix library\" tool set that an AI assistant you have set up (Ollama, OpenAI, Google, Anthropic and others) can use to search and read your books, so it can summarise and answer follow-ups. After turning this on, tick \"Kiwix library\" in that assistant's settings.", "ai_agent": "Optional. Choose an AI assistant you have set up and spoken answers to \"Kiwix, tell me about ...\" are written by it from the article text, instead of reading the opening sentences. Leave empty to read the opening of the article." }
       }
     },
     "error": {

@@ -17,7 +17,7 @@ blueprint:
       default:
         - "(procura|pesquisa|busca) {query} na biblioteca"
         - "(procura|pesquisa|busca) na [minha] (biblioteca|enciclopédia) [por|sobre] {query}"
-        - "(fala|conta) me (sobre|de) {query}"
+        - "kiwix (fala|conta) me (sobre|de) {query}"
         - "pergunta à (biblioteca|enciclopédia|Kiwix) sobre {query}"
       selector:
         text:

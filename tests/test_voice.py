@@ -23,16 +23,16 @@ LANGS = list(voice.LANGUAGES)
 
 # Things a person would say in each language. Every one must reach the library with the topic "Mercury".
 SAY = {
-    "en": ["look up Mercury", "lookup Mercury", "search the library for Mercury", "search my offline encyclopedia for Mercury", "tell me about Mercury", "ask kiwix about Mercury"],
-    "de": ["schlage Mercury nach", "suche in der Bibliothek nach Mercury", "erzähl mir etwas über Mercury", "frag die Enzyklopädie nach Mercury"],
-    "fr": ["cherche Mercury dans la bibliothèque", "recherche dans ma bibliothèque sur Mercury", "parle moi de Mercury", "dis moi ce que tu sais sur Mercury"],
-    "es": ["busca Mercury en la biblioteca", "buscar en mi enciclopedia sobre Mercury", "háblame sobre Mercury", "cuéntame de Mercury", "pregunta a la biblioteca por Mercury"],
-    "it": ["cerca Mercury nella biblioteca", "cerca nella enciclopedia di Mercury", "parlami di Mercury", "chiedi alla biblioteca di Mercury"],
-    "pt": ["procura Mercury na biblioteca", "pesquisa na minha enciclopédia por Mercury", "fala me sobre Mercury", "pergunta à biblioteca sobre Mercury"],
-    "nl": ["zoek Mercury op", "zoek in de bibliotheek naar Mercury", "vertel me over Mercury", "vertel me iets over Mercury", "vraag de encyclopedie naar Mercury"],
-    "pl": ["wyszukaj Mercury w bibliotece", "znajdź w mojej encyklopedii Mercury", "opowiedz mi o Mercury", "powiedz mi coś o Mercury", "zapytaj Kiwix o Mercury"],
-    "sv": ["slå upp Mercury", "sök i biblioteket efter Mercury", "berätta för mig om Mercury", "berätta om Mercury", "fråga uppslagsverket om Mercury"],
-    "ru": ["найди Mercury в библиотеке", "поищи в энциклопедии Mercury", "расскажи мне про Mercury", "скажи о Mercury", "спроси у Kiwix про Mercury"],
+    "en": ["kiwix look up Mercury", "kiwix lookup Mercury", "search the library for Mercury", "search my offline encyclopedia for Mercury", "kiwix tell me about Mercury", "ask kiwix about Mercury"],
+    "de": ["kiwix schlage Mercury nach", "suche in der Bibliothek nach Mercury", "kiwix erzähl mir etwas über Mercury", "frag die Enzyklopädie nach Mercury"],
+    "fr": ["cherche Mercury dans la bibliothèque", "recherche dans ma bibliothèque sur Mercury", "kiwix parle moi de Mercury", "kiwix dis moi ce que tu sais sur Mercury"],
+    "es": ["busca Mercury en la biblioteca", "buscar en mi enciclopedia sobre Mercury", "kiwix háblame sobre Mercury", "kiwix cuéntame de Mercury", "pregunta a la biblioteca por Mercury"],
+    "it": ["cerca Mercury nella biblioteca", "cerca nella enciclopedia di Mercury", "kiwix parlami di Mercury", "chiedi alla biblioteca di Mercury"],
+    "pt": ["procura Mercury na biblioteca", "pesquisa na minha enciclopédia por Mercury", "kiwix fala me sobre Mercury", "pergunta à biblioteca sobre Mercury"],
+    "nl": ["kiwix zoek Mercury op", "zoek in de bibliotheek naar Mercury", "kiwix vertel me over Mercury", "kiwix vertel me iets over Mercury", "vraag de encyclopedie naar Mercury"],
+    "pl": ["wyszukaj Mercury w bibliotece", "znajdź w mojej encyklopedii Mercury", "kiwix opowiedz mi o Mercury", "kiwix powiedz mi coś o Mercury", "zapytaj Kiwix o Mercury"],
+    "sv": ["kiwix slå upp Mercury", "sök i biblioteket efter Mercury", "kiwix berätta för mig om Mercury", "kiwix berätta om Mercury", "fråga uppslagsverket om Mercury"],
+    "ru": ["найди Mercury в библиотеке", "поищи в энциклопедии Mercury", "kiwix расскажи мне про Mercury", "kiwix скажи о Mercury", "спроси у Kiwix про Mercury"],
 }
 # What the "nothing found" reply says, in each language.
 NOT_FOUND = {
@@ -147,19 +147,19 @@ async def test_nothing_found_is_said_in_the_same_language(hass, library, languag
 
 async def test_a_different_article_than_asked_for_is_named(hass, library) -> None:
     await _with_blueprint(hass, library, "en")
-    speech = await _say(hass, "look up Venus", "en")  # the page says "Venus is the second planet", so no prefix
+    speech = await _say(hass, "kiwix look up Venus", "en")  # the page says "Venus is the second planet", so no prefix
     assert speech.startswith("Venus is the second planet")
     with patch(
         "custom_components.kiwix.manager.lookup",
         return_value={"found": True, "title": "Mercury Seven", "spoken": "A group of seven astronauts.", "alternatives": []},
     ):
-        speech = await _say(hass, "look up Mercury", "en")
+        speech = await _say(hass, "kiwix look up Mercury", "en")
     assert speech == "Mercury Seven. A group of seven astronauts."  # the match differs from the request, so say what it is
     with patch(
         "custom_components.kiwix.manager.lookup",
         return_value={"found": True, "title": "Mercury (planet)", "spoken_title": "Mercury, planet", "spoken": "It is small.", "alternatives": []},
     ):
-        assert await _say(hass, "look up Mercury", "en") == "Mercury, planet. It is small."  # no brackets read aloud
+        assert await _say(hass, "kiwix look up Mercury", "en") == "Mercury, planet. It is small."  # no brackets read aloud
 
 
 async def test_close_matches_are_offered_when_nothing_opens(hass, library) -> None:
@@ -168,7 +168,7 @@ async def test_close_matches_are_offered_when_nothing_opens(hass, library) -> No
         "custom_components.kiwix.manager.lookup",
         return_value={"found": False, "title": "", "spoken": "", "alternatives": ["Merkur", "Merkur Sieben", "Dritte"]},
     ):
-        speech = await _say(hass, "schlage Quecksilber nach", "de")
+        speech = await _say(hass, "kiwix schlage Quecksilber nach", "de")
     assert speech == "Zu Quecksilber habe ich nichts gefunden. Meintest du Merkur oder Merkur Sieben?"
 
 
@@ -191,7 +191,7 @@ async def test_the_number_of_sentences_and_book_come_from_the_blueprint_inputs(h
     await hass.async_block_till_done()
     speech = await _say(hass, "consult Mercury", "en")
     assert speech == "Mercury is the smallest planet in the Solar System."  # one sentence, from the named book
-    assert "smallest" not in await _say(hass, "look up Mercury", "en")  # the default phrases were replaced
+    assert "smallest" not in await _say(hass, "kiwix look up Mercury", "en")  # the default phrases were replaced
 
 
 # ---------- installing ----------

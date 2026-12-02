@@ -17,8 +17,8 @@ blueprint:
       default:
         - "(cherche|recherche) {query} dans [la|ma] (bibliothèque|encyclopédie)"
         - "(cherche|recherche) dans [la|ma] (bibliothèque|encyclopédie) [sur|pour] {query}"
-        - "parle moi de {query}"
-        - "dis moi ce que tu sais sur {query}"
+        - "kiwix parle moi de {query}"
+        - "kiwix dis moi ce que tu sais sur {query}"
       selector:
         text:
           multiple: true

@@ -15,9 +15,9 @@ blueprint:
         framför sina egna kommandon, så en mycket bred fras som "vad är {query}" skulle också fånga
         "vad är temperaturen i köket".
       default:
-        - "slå upp {query}"
+        - "kiwix slå upp {query}"
         - "sök i [mitt|vårt|det] (biblioteket|bibliotek|uppslagsverket) efter {query}"
-        - "berätta [för mig] om {query}"
+        - "kiwix berätta [för mig] om {query}"
         - "fråga [biblioteket|uppslagsverket|Kiwix] om {query}"
       selector:
         text:

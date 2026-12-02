@@ -17,7 +17,7 @@ blueprint:
       default:
         - "(cerca|cercami) {query} nella biblioteca"
         - "(cerca|cercami) nella (biblioteca|enciclopedia) [di] {query}"
-        - "(parlami|raccontami) di {query}"
+        - "kiwix (parlami|raccontami) di {query}"
         - "chiedi alla (biblioteca|enciclopedia|Kiwix) di {query}"
       selector:
         text:

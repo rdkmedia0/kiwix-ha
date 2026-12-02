@@ -56,19 +56,19 @@ async def test_nothing_found_is_said_in_the_language_of_the_question(hass, tmp_p
 
 async def test_turned_off_in_the_options_it_stays_silent(hass, tmp_path) -> None:
     await _setup(hass, tmp_path, {CONF_VOICE: False})
-    speech = await _say(hass, "look up Mercury", "en")
+    speech = await _say(hass, "kiwix look up Mercury", "en")
     assert "smallest planet" not in speech
 
 
 async def test_switching_it_off_removes_it_without_a_restart(hass, tmp_path) -> None:
     entry = await _setup(hass, tmp_path)
-    assert "smallest planet" in await _say(hass, "look up Mercury", "en")
+    assert "smallest planet" in await _say(hass, "kiwix look up Mercury", "en")
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_VOICE: False})
     await hass.async_block_till_done()
-    assert "smallest planet" not in await _say(hass, "look up Mercury", "en")
+    assert "smallest planet" not in await _say(hass, "kiwix look up Mercury", "en")
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_VOICE: True})
     await hass.async_block_till_done()
-    assert "smallest planet" in await _say(hass, "look up Mercury", "en")
+    assert "smallest planet" in await _say(hass, "kiwix look up Mercury", "en")
 
 
 async def test_a_home_without_assist_still_sets_up(hass, tmp_path) -> None:
@@ -96,3 +96,11 @@ def test_the_voice_status_reports_on_and_off(hass) -> None:
     assert build_reply({"found": False, "alternatives": ["Mercury", "Mercury (planet)", "x"]}, "merc", texts) == "I couldn't find anything about merc. Did you mean Mercury or Mercury (planet)?"
     assert build_reply({"found": True, "title": "Mercury", "spoken_title": "Mercury", "spoken": "Mercury is a planet."}, "m", texts) == "Mercury is a planet."
     assert build_reply({"found": True, "title": "Aspirin", "spoken_title": "Aspirin", "spoken": "A common medicine."}, "a", texts) == "Aspirin. A common medicine."
+
+
+async def test_everyday_requests_are_not_taken_over(hass, tmp_path) -> None:
+    """Plain "tell me about ..." and "look up ..." without the word Kiwix must be left to Home Assistant."""
+    await _setup(hass, tmp_path)
+    for text in ("tell me about Mercury", "look up Mercury", "lookup Mercury"):
+        assert "smallest planet" not in await _say(hass, text, "en"), text
+    assert "smallest planet" in await _say(hass, "kiwix tell me about Mercury", "en")

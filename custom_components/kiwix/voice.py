@@ -41,15 +41,15 @@ LANGUAGES = {
 
 # One thing to say, shown after installing so people know what to try. Each must match that language's phrases.
 EXAMPLES = {
-    "en": "look up Mercury",
-    "de": "schlage Merkur nach",
+    "en": "kiwix tell me about Mercury",
+    "de": "kiwix schlage Merkur nach",
     "fr": "cherche Mercure dans la bibliothèque",
     "es": "busca Mercurio en la biblioteca",
     "it": "cerca Mercurio nella biblioteca",
     "pt": "procura Mercúrio na biblioteca",
-    "nl": "zoek Mercurius op",
+    "nl": "kiwix zoek Mercurius op",
     "pl": "wyszukaj Merkury w bibliotece",
-    "sv": "slå upp Merkurius",
+    "sv": "kiwix slå upp Merkurius",
     "ru": "найди Меркурий в библиотеке",
 }
 
@@ -146,7 +146,9 @@ def build_reply(result: dict[str, Any], query: str, texts: dict[str, Any]) -> st
     return texts["not_found"].format(query=query)
 
 
-def async_register_voice(hass: HomeAssistant, enabled: bool, sentences: dict[str, dict[str, Any]]) -> Callable[[], None]:
+def async_register_voice(
+    hass: HomeAssistant, enabled: bool, sentences: dict[str, dict[str, Any]], agent_id: str | None = None
+) -> Callable[[], None]:
     """Register the "look up X" sentences with Home Assistant's conversation agent. Returns the undo function."""
     from . import manager  # noqa: PLC0415 - manager imports this package's backend; keep import order simple
 
@@ -166,6 +168,12 @@ def async_register_voice(hass: HomeAssistant, enabled: bool, sentences: dict[str
             query = str(entity.value if entity and entity.value else "").strip()
             if not query:
                 return None
+            if agent_id:  # an AI assistant the person chose writes the answer; None means it could not, so read the plain opening
+                from . import ai  # noqa: PLC0415
+
+                written = await ai.async_spoken_answer(hass, agent_id, user_input, query)
+                if written:
+                    return written
             try:
                 found = await manager.lookup(hass, query, None, DEFAULT_SENTENCES)
             except Exception:  # noqa: BLE001 - say so rather than stay silent

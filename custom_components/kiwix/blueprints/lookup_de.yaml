@@ -15,9 +15,9 @@ blueprint:
         Satz-Auslösern Vorrang vor eigenen Befehlen, ein sehr allgemeiner Satz wie "was ist {query}"
         würde auch "was ist die Temperatur in der Küche" abfangen.
       default:
-        - "(schlage|schlag) {query} nach"
+        - "kiwix (schlage|schlag) {query} nach"
         - "such[e] [in] [der|meiner] (Bibliothek|Enzyklopädie) nach {query}"
-        - "erzähl mir [etwas] (über|von) {query}"
+        - "kiwix erzähl mir [etwas] (über|von) {query}"
         - "frag [die] (Bibliothek|Enzyklopädie|Kiwix) nach {query}"
       selector:
         text:

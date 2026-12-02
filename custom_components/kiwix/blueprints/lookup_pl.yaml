@@ -17,7 +17,7 @@ blueprint:
       default:
         - "(wyszukaj|znajdź) {query} w [mojej] (bibliotece|encyklopedii)"
         - "(wyszukaj|znajdź) w [mojej] (bibliotece|encyklopedii) {query}"
-        - "(opowiedz|powiedz) mi [coś] o {query}"
+        - "kiwix (opowiedz|powiedz) mi [coś] o {query}"
         - "zapytaj [bibliotekę|encyklopedię|Kiwix] o {query}"
       selector:
         text:

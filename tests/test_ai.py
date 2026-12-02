@@ -1,0 +1,157 @@
+"""The library offered to AI assistants: tools through Home Assistant's LLM API, and agent-written spoken answers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from homeassistant.components import conversation
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import llm
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.kiwix import ai
+from custom_components.kiwix.const import CONF_AI_AGENT, CONF_AI_TOOLS, CONF_SOURCES, DOMAIN
+
+from .test_library import MERCURY, _make_zim
+
+LONG = "<p>" + " ".join(f"Sentence number {i} about Saturn." for i in range(400)) + "</p>"
+
+
+async def _setup(hass: HomeAssistant, tmp_path: Path, options: dict | None = None) -> MockConfigEntry:
+    folder = tmp_path / "lib"
+    folder.mkdir(exist_ok=True)
+    _make_zim(folder, "planets", {"Mercury": MERCURY, "Saturn": LONG})
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "conversation", {})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(folder)], **(options or {})})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def _ctx() -> llm.LLMContext:
+    return llm.LLMContext(platform="test", context=Context(), language="en", assistant="conversation", device_id=None)
+
+
+async def _call(hass: HomeAssistant, tool: str, **args):
+    instance = await llm.async_get_api(hass, ai.API_ID, _ctx())
+    return await instance.async_call_tool(llm.ToolInput(tool_name=tool, tool_args=args))
+
+
+async def test_tools_are_only_offered_when_switched_on(hass, tmp_path) -> None:
+    await _setup(hass, tmp_path)
+    assert ai.API_ID not in [a.id for a in llm.async_get_apis(hass)]
+
+
+async def test_the_library_is_a_tool_set_an_assistant_can_be_given(hass, tmp_path) -> None:
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    assert [(a.id, a.name) for a in llm.async_get_apis(hass) if a.id == ai.API_ID] == [("kiwix", "Kiwix library")]
+    instance = await llm.async_get_api(hass, ai.API_ID, _ctx())
+    assert {t.name for t in instance.tools} == {"kiwix__search", "kiwix__read", "kiwix__books"}
+    assert all(t.integration == DOMAIN and t.annotations.read_only for t in instance.tools)
+    assert "kiwix__read" in instance.api_prompt
+
+
+async def test_a_signed_in_user_of_the_assistant_may_use_the_tools(hass, tmp_path, hass_read_only_user) -> None:
+    """Found with a real Ollama assistant: a request made by a user (not by the system) checks the API's permissions."""
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    ctx = llm.LLMContext(platform="test", context=Context(user_id=hass_read_only_user.id), language="en", assistant="conversation", device_id=None)
+    instance = await llm.async_get_api(hass, ai.API_ID, ctx)
+    result = await instance.async_call_tool(llm.ToolInput(tool_name="kiwix__books", tool_args={}))
+    assert [b["id"] for b in result.data["books"]] == ["planets"]
+
+
+async def test_search_then_read_in_pieces(hass, tmp_path) -> None:
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    found = await _call(hass, "kiwix__search", query="Saturn")
+    hit = found.data["results"][0]
+    assert hit["title"] == "Saturn" and hit["book"] == "planets"
+    assert "Sentence number 0 about Saturn." in hit["opening"] and "<" not in hit["opening"]
+    mercury = (await _call(hass, "kiwix__search", query="Mercury")).data["results"][0]
+    assert "smallest planet" in mercury["opening"]
+    first = await _call(hass, "kiwix__read", book=hit["book"], path=hit["path"])
+    assert len(first.data["text"]) == ai.CHUNK_CHARS and first.data["next_offset"] == ai.CHUNK_CHARS
+    assert first.data["total_chars"] > ai.CHUNK_CHARS and "<" not in first.data["text"]
+    rest, offset = [], first.data["next_offset"]
+    while offset is not None:
+        part = await _call(hass, "kiwix__read", book="planets", path=hit["path"], offset=offset)
+        rest.append(part.data["text"])
+        offset = part.data["next_offset"]
+    assert len(first.data["text"]) + sum(len(r) for r in rest) == first.data["total_chars"]
+
+
+async def test_a_book_name_that_does_not_exist_searches_everywhere(hass, tmp_path) -> None:
+    """Found with a real Ollama model: it passed the topic ("Antarctica", "Wikipedia") as the book and got nothing back."""
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    for book in ("Saturn", "Wikipedia", "planets "):
+        found = await _call(hass, "kiwix__search", query="Saturn", book=book)
+        assert [h["title"] for h in found.data["results"]][:1] == ["Saturn"], book
+    only = await _call(hass, "kiwix__search", query="Saturn", book="planets")
+    assert only.data["results"][0]["book"] == "planets"
+
+
+async def test_reading_something_missing_says_how_to_find_it(hass, tmp_path) -> None:
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    result = await _call(hass, "kiwix__read", book="planets", path="Nope")
+    assert result.error is True and "kiwix__search" in result.data["error"]
+
+
+async def test_the_books_tool_lists_what_is_installed(hass, tmp_path) -> None:
+    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    books = (await _call(hass, "kiwix__books")).data["books"]
+    assert [b["id"] for b in books] == ["planets"]
+
+
+async def test_switching_it_off_takes_the_tools_away(hass, tmp_path) -> None:
+    entry = await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_TOOLS: False})
+    await hass.async_block_till_done()
+    assert ai.API_ID not in [a.id for a in llm.async_get_apis(hass)]
+
+
+# ---------- spoken answers written by a chosen agent ----------
+
+def _fake_reply(text: str, kind: str = "action_done"):
+    return SimpleNamespace(response=SimpleNamespace(response_type=SimpleNamespace(value=kind), speech={"plain": {"speech": text}}))
+
+
+async def _say(hass: HomeAssistant, text: str) -> str:
+    result = await conversation.async_converse(hass, text, None, Context(), language="en")
+    return result.response.speech["plain"]["speech"]
+
+
+async def test_a_chosen_agent_writes_the_spoken_answer_from_the_article(hass, tmp_path) -> None:
+    await _setup(hass, tmp_path, {CONF_AI_AGENT: "conversation.my_ollama"})
+    fake = AsyncMock(return_value=_fake_reply("Mercury is the smallest planet, closest to the Sun."))
+    with patch("custom_components.kiwix.ai.async_converse", fake):
+        speech = await _say(hass, "kiwix tell me about Mercury")
+    assert speech == "Mercury is the smallest planet, closest to the Sun."
+    prompt = fake.call_args.args[1]
+    assert "tell me about Mercury" in prompt and "smallest planet in the Solar System" in prompt  # the request and the book's text
+    assert fake.call_args.kwargs["agent_id"] == "conversation.my_ollama" and "<" not in prompt
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("model is down"), _fake_reply("", "error")])
+async def test_if_the_agent_fails_the_plain_opening_is_read(hass, tmp_path, failure) -> None:
+    await _setup(hass, tmp_path, {CONF_AI_AGENT: "conversation.my_ollama"})
+    fake = AsyncMock(side_effect=failure) if isinstance(failure, Exception) else AsyncMock(return_value=failure)
+    with patch("custom_components.kiwix.ai.async_converse", fake):
+        speech = await _say(hass, "kiwix tell me about Mercury")
+    assert "smallest planet in the Solar System" in speech
+
+
+async def test_without_a_chosen_agent_the_plain_opening_is_read(hass, tmp_path) -> None:
+    await _setup(hass, tmp_path)
+    with patch("custom_components.kiwix.ai.async_converse", AsyncMock()) as fake:
+        assert "smallest planet" in await _say(hass, "kiwix tell me about Mercury")
+    fake.assert_not_called()
+
+
+def test_the_prompt_names_the_language_and_keeps_to_the_text() -> None:
+    prompt = ai.build_prompt("kiwix tell me about X", "X", "A" * 20000, "de")
+    assert "(de)" in prompt and "Use only the text" in prompt and len(prompt) < ai.SOURCE_CHARS + 600

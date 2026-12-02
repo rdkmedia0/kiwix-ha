@@ -15,9 +15,9 @@ blueprint:
         sentence triggers priority over its built-in commands, so a broad phrase such as
         "what is {query}" would also catch "what is the temperature in the kitchen".
       default:
-        - "(look up|lookup) {query}"
+        - "kiwix (look up|lookup) {query}"
         - "search [the|my] [offline] (library|encyclopedia) for {query}"
-        - "tell me about {query}"
+        - "kiwix tell me about {query}"
         - "ask [the] (library|encyclopedia|kiwix) about {query}"
       selector:
         text:

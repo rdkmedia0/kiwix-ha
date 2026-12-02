@@ -15,9 +15,9 @@ blueprint:
         voorrang boven de eigen commando's, een heel brede zin zoals "wat is {query}" zou ook
         "wat is de temperatuur in de keuken" opvangen.
       default:
-        - "zoek {query} op"
+        - "kiwix zoek {query} op"
         - "zoek [in] [de|mijn] (bibliotheek|encyclopedie) naar {query}"
-        - "vertel me [iets] over {query}"
+        - "kiwix vertel me [iets] over {query}"
         - "vraag [de] (bibliotheek|encyclopedie|Kiwix) naar {query}"
       selector:
         text:
