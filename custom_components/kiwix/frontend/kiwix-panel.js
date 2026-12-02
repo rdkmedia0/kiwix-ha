@@ -332,7 +332,6 @@ class KiwixPanel extends HTMLElement {
         .subscribeEvents((e) => this._onEvent(e), evt)
         .then((u) => (this._started ? this._unsubs.push(u) : u()));
     }
-    this._loadVoice();
     await this._loadLibrary();
   }
 
@@ -570,30 +569,6 @@ class KiwixPanel extends HTMLElement {
       ...Object.entries(lib.downloads).filter(([f]) => !updatingFiles.has(f)).map(([f, p]) => row(f, f, p)),
     ];
     el.innerHTML = rows.length ? `<div class="card"><h2>In progress</h2>${rows.join("")}</div>` : "";
-  }
-
-  /* ---------- Library: asking by voice ---------- */
-  async _loadVoice() {
-    try {
-      this._voice = await this._ws({ type: "kiwix/voice" });
-      this._voiceLang = this._voiceLang || this._voice.default;
-    } catch { this._voice = null; }
-    if (this._tab === "library" && !this._reader) this._renderVoice();
-  }
-
-  _renderVoice() {
-    const el = this._view()?.querySelector("#voice");
-    const v = this._voice;
-    if (!el || !v) { if (el) el.innerHTML = ""; return; }
-    const lang = v.languages.find((l) => l.id === v.default) || v.languages[0];
-    el.innerHTML = `<div class="card"><h2>Ask by voice</h2>
-      ${v.enabled
-        ? `<div class="sub">Already on, nothing to set up. Say “<b>${esc(lang.example)}</b>” to your Home Assistant voice assistant and hear the opening of the best
-            matching article from your library. It works offline and needs no AI model. It finds topics, not answers, and your books need to be in the language you speak.
-            Available in ${v.languages.map((l) => esc(l.title)).join(", ")}. To turn it off: Settings, Devices &amp; services, Kiwix, Configure.</div>
-          ${lang.id !== "en" ? `<div class="notice">${icon("info", 18)}<span>The phrases and replies in this language were written without review by native speakers.</span></div>` : ""}`
-        : `<div class="sub">Voice lookup is turned off. To use it, open Settings, Devices &amp; services, Kiwix, Configure, and switch on <b>Answer “look up …” by voice</b>.</div>`}
-    </div>`;
   }
 
   _renderStorage() {
@@ -1054,8 +1029,7 @@ class KiwixPanel extends HTMLElement {
             `<button data-mode="${m}" title="${l}" aria-label="${l}" aria-pressed="${this._mode === m}">${icon(m, 20)}</button>`).join("")}</div>
         </div>
         <div id="shelf"></div>
-        <div id="storage"></div>
-        <div id="voice"></div>`;
+        <div id="storage"></div>`;
       this._view().querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
         this._view().querySelectorAll("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
         this._setMode(b.dataset.mode);
@@ -1080,7 +1054,6 @@ class KiwixPanel extends HTMLElement {
     }
     this._renderActivity();
     this._renderStorage();
-    this._renderVoice();
     this._updateProgress();
     const el = this._view().querySelector("#shelf");
     if (!lib) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }

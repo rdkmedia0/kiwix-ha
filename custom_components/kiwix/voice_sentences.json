@@ -12,7 +12,7 @@
  },
  "en": {
   "phrases": [
-   "look up {query}",
+   "(look up|lookup) {query}",
    "search [the|my] [offline] (library|encyclopedia) for {query}",
    "tell me about {query}",
    "ask [the] (library|encyclopedia|kiwix) about {query}"

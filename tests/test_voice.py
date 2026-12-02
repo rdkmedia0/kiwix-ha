@@ -23,7 +23,7 @@ LANGS = list(voice.LANGUAGES)
 
 # Things a person would say in each language. Every one must reach the library with the topic "Mercury".
 SAY = {
-    "en": ["look up Mercury", "search the library for Mercury", "search my offline encyclopedia for Mercury", "tell me about Mercury", "ask kiwix about Mercury"],
+    "en": ["look up Mercury", "lookup Mercury", "search the library for Mercury", "search my offline encyclopedia for Mercury", "tell me about Mercury", "ask kiwix about Mercury"],
     "de": ["schlage Mercury nach", "suche in der Bibliothek nach Mercury", "erzähl mir etwas über Mercury", "frag die Enzyklopädie nach Mercury"],
     "fr": ["cherche Mercury dans la bibliothèque", "recherche dans ma bibliothèque sur Mercury", "parle moi de Mercury", "dis moi ce que tu sais sur Mercury"],
     "es": ["busca Mercury en la biblioteca", "buscar en mi enciclopedia sobre Mercury", "háblame sobre Mercury", "cuéntame de Mercury", "pregunta a la biblioteca por Mercury"],
