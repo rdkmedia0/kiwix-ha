@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
 from .const import DOMAIN
+from . import answer
 from .manager import get_entry
 from .text import clean_query, html_to_text, opening_sentences
 
@@ -36,7 +37,9 @@ SNIPPETS = 3  # how many search results come with the opening of the article
 
 API_PROMPT = (
     "You can read the user's offline library of reference books (for example Wikipedia, medical and repair guides) "
-    "with the kiwix__ tools. To answer a question about a topic: 1) call kiwix__search with just the name of the topic "
+    "with the kiwix__ tools. For a how-to or practical question (\"how do I survive a drought\"), call kiwix__research with "
+    "the question and write step by step instructions from the passages it returns, citing them as [1], [2] and ending with the "
+    "list of articles used. To answer a question about a single topic: 1) call kiwix__search with just the name of the topic "
     "(for example \"Michael Jackson\", not the whole question), 2) call kiwix__read on the best result, and 3) answer "
     "from the text you read. Never answer from the search results alone: they are only titles. Long articles come in "
     "pieces; call kiwix__read again with next_offset when you need more. Say plainly when the books do not cover "
@@ -115,6 +118,21 @@ class ReadTool(_KiwixTool):
         )
 
 
+class ResearchTool(_KiwixTool):
+    name = "kiwix__research"
+    description = (
+        "Best for a question such as \"how do I purify water\" or \"how do I survive a drought\": finds the best passages in "
+        "the whole library, each marked with its article, in one call. Write the answer from these passages and cite them "
+        "as [1], [2] using the numbers given."
+    )
+    parameters = vol.Schema({vol.Required("question"): vol.All(str, vol.Length(min=3))})
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        found = await answer.research(hass, tool_input.tool_args["question"])
+        found["how_to_answer"] = "Answer only from these passages and cite them as [n]. Say so if they do not cover the question."
+        return llm.ToolResult(found)
+
+
 class BooksTool(_KiwixTool):
     name = "kiwix__books"
     description = "List the books in the offline library, with what each one is about."
@@ -137,7 +155,7 @@ class KiwixAPI(llm.API):
         self.requires_admin = False  # reading the books is harmless; any user of the assistant may use the tools
 
     async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
-        return llm.APIInstance(api=self, api_prompt=API_PROMPT, llm_context=llm_context, tools=[SearchTool(), ReadTool(), BooksTool()])
+        return llm.APIInstance(api=self, api_prompt=API_PROMPT, llm_context=llm_context, tools=[ResearchTool(), SearchTool(), ReadTool(), BooksTool()])
 
 
 def async_register_tools(hass: HomeAssistant) -> Callable[[], None]:
@@ -186,3 +204,36 @@ async def async_spoken_answer(hass: HomeAssistant, agent_id: str, user_input: An
         speech = (result.response.speech.get("plain") or {}).get("speech", "")
         return speech.strip() or None
     return None
+
+
+def build_answer_prompt(question: str, found: dict[str, Any], language: str | None, spoken: bool) -> str:
+    """Ask for step by step instructions from the numbered passages, with the same numbers cited."""
+    style = (
+        "Keep it to a few plain sentences that can be read aloud: no lists, no markdown, no numbers in brackets."
+        if spoken
+        else "Write clear step by step instructions (a short numbered list is fine). After each step cite the passage "
+        "it came from like [1]. End with a line starting \"Sources:\" naming the articles you used."
+    )
+    return (
+        "Answer the question using only the numbered passages below. They come from the user's own offline library of "
+        "reference books. Do not add facts from anywhere else. If the passages do not cover the question, say what is missing. "
+        f"{style} Reply in the language of the question ({language or 'the user' + chr(39) + 's language'}).\n\n"
+        + ("" if found.get("confident", True) else "The passages are only loosely related, so say clearly if they do not answer it.\n\n")
+        + f"Question: {question}\n\nPassages:\n{answer.numbered_passages(found)}"
+    )
+
+
+async def async_written_answer(
+    hass: HomeAssistant, agent_id: str, question: str, found: dict[str, Any], language: str | None, context: Any, spoken: bool = False
+) -> str | None:
+    """The chosen agent's written answer from the passages, or None to use the plain one."""
+    prompt = build_answer_prompt(question, found, language, spoken)
+    try:
+        async with asyncio.timeout(AGENT_TIMEOUT):
+            result = await async_converse(hass, prompt, None, context, language=language, agent_id=agent_id)
+    except Exception:  # noqa: BLE001 - someone else's service: any failure means "use the plain answer"
+        _LOGGER.warning("The AI assistant %s could not write the answer; using the plain one", agent_id, exc_info=True)
+        return None
+    if result.response.response_type.value == "error":
+        return None
+    return ((result.response.speech.get("plain") or {}).get("speech", "")).strip() or None

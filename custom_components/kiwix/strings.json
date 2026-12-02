@@ -38,6 +38,14 @@
         "sentences": { "name": "Sentences", "description": "How many opening sentences to return." }
       }
     },
+    "ask": {
+      "name": "Ask",
+      "description": "Answer a question from the offline library, with numbered references to the articles used. If an AI assistant is chosen in the options it writes the answer from those passages; otherwise the best sentences are returned.",
+      "fields": {
+        "question": { "name": "Question", "description": "For example: How do I survive a drought?" },
+        "use_ai": { "name": "Use the AI assistant", "description": "Let the chosen AI assistant write the answer. Off returns the plain extract." }
+      }
+    },
     "search_catalog": {
       "name": "Search catalog",
       "description": "Search the online Kiwix catalog and return download links.",

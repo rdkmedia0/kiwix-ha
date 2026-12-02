@@ -181,6 +181,15 @@ const STYLE = `
   .check input { margin-top: 3px; }
   .check .sub { color: var(--secondary-text-color); font-size: 13px; }
   .chip.on { background: color-mix(in srgb, var(--primary-color) 16%, transparent); border-color: var(--primary-color); color: var(--primary-color); }
+  .ref { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; margin: 0 2px; font: inherit; font-size: 12px;
+         border: 0; border-radius: 10px; cursor: pointer; background: color-mix(in srgb, var(--primary-color) 18%, transparent); color: var(--primary-color); vertical-align: 1px; }
+  .ref.static { cursor: default; flex: none; margin-top: 2px; }
+  .ref:hover:not(.static) { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .answer p { margin: 0 0 10px; line-height: 1.55; }
+  .answer ol.steps { margin: 4px 0 4px 20px; padding: 0; line-height: 1.55; }
+  .answer ol.steps li { margin-bottom: 8px; }
+  details.card summary { cursor: pointer; font-weight: 500; }
+  .passage { padding: 10px 0; border-top: 1px solid var(--divider-color); font-size: 14px; line-height: 1.5; }
   .count { color: var(--secondary-text-color); font-size: 13px; margin: 4px 4px 8px; }
   .packhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   .packhead select, #linkfolder { padding: 9px 12px; font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
@@ -340,6 +349,7 @@ class KiwixPanel extends HTMLElement {
       <header><button class="iconbtn menu" aria-label="Menu">${icon("menu", 24)}</button><h1>Kiwix</h1></header>
       <nav>
         <button data-tab="library">Library</button>
+        <button data-tab="ask">Ask</button>
         <button data-tab="get">Get content</button>
       </nav>
       <main id="main"></main><div id="toast"></div><div id="dialog"></div>`;
@@ -448,7 +458,7 @@ class KiwixPanel extends HTMLElement {
       main.innerHTML = mode === "reader" ? `<div class="reader" id="view"></div>` : `<div class="page" id="view"></div>`;
       this._shell = false;
     }
-    ({ library: () => this._renderShelf(), get: () => this._renderGet(), reader: () => this._renderReader() })[mode]();
+    ({ library: () => this._renderShelf(), ask: () => this._renderAsk(), get: () => this._renderGet(), reader: () => this._renderReader() })[mode]();
   }
 
   _view() { return this.shadowRoot.querySelector("#view"); }
@@ -579,6 +589,73 @@ class KiwixPanel extends HTMLElement {
       ${lib.sources.map((s) => `<div class="item"><div class="body"><div class="t">${esc(s.path)}</div>
         <div class="m ${s.available ? "" : "err"}">${s.available ? `${fmtBytes(s.free_bytes)} free` : "Not available (unplugged or unmounted?)"}</div></div></div>`).join("")}
       <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div></div>`;
+  }
+
+  /* ---------- Ask: a question answered from the books, with the articles it came from ---------- */
+  _renderAsk() {
+    if (!this._shell) {
+      const EXAMPLES = ["How do I survive a drought?", "How do I purify water?", "How do I treat a burn?", "How do I preserve food without a fridge?"];
+      this._view().innerHTML = `<div class="card"><h2>Ask your library</h2>
+          <div class="sub" style="margin-bottom:14px">Ask a practical question. Kiwix finds the best passages in your books and shows them with the articles they came from.
+            If you chose an AI assistant in the integration's options it writes the steps from those passages; otherwise you see the best sentences straight from the books.</div>
+          <form class="row-form" id="ask-form">
+            <div class="searchbox" style="min-width:240px">${icon("search")}<input id="askq" placeholder="For example: how do I survive a drought?" aria-label="Your question" autocomplete="off" maxlength="300"></div>
+            <button class="btn">Ask</button></form>
+          <div class="chips">${EXAMPLES.map((q) => `<button class="chip" data-ex="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>
+        <div id="askres"></div>`;
+      const go = (q) => this._ask(q);
+      this._view().querySelector("#ask-form").addEventListener("submit", (e) => { e.preventDefault(); go(this._view().querySelector("#askq").value.trim()); });
+      this._view().querySelectorAll("[data-ex]").forEach((c) => c.addEventListener("click", () => { this._view().querySelector("#askq").value = c.dataset.ex; go(c.dataset.ex); }));
+      this._shell = true;
+    }
+    this._renderAskResult();
+  }
+
+  async _ask(q) {
+    if (q.length < 3) return;
+    this._answer = { loading: true, q };
+    this._renderAskResult();
+    try { this._answer = { q, ...(await this._ws({ type: "kiwix/ask", question: q })) }; }
+    catch (err) { this._answer = { q, error: err.message || "Could not answer" }; }
+    this._renderAskResult();
+  }
+
+  /** The answer text: bullets and numbered steps kept, [n] turned into a button that opens that source. */
+  _answerHtml(text) {
+    const lines = String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const fmt = (l) => esc(l).replace(/\[(\d{1,2})\]/g, (m, n) => `<button class="ref" data-ref="${n}" title="Open source ${n}">${n}</button>`);
+    const items = lines.filter((l) => /^(-|\d+[.)])\s/.test(l));
+    if (items.length >= Math.max(2, lines.length - 2)) return `<ol class="steps">${lines.map((l) => `<li>${fmt(l.replace(/^(-|\d+[.)])\s+/, ""))}</li>`).join("")}</ol>`;
+    return lines.map((l) => `<p>${fmt(l)}</p>`).join("");
+  }
+
+  _renderAskResult() {
+    const el = this._view()?.querySelector("#askres");
+    if (!el) return;
+    const a = this._answer;
+    if (!a) { el.innerHTML = ""; return; }
+    if (a.loading) { el.innerHTML = `<div class="card empty">Reading your books…</div>`; return; }
+    if (a.error) { el.innerHTML = `<div class="card err">${esc(a.error)}</div>`; return; }
+    if (!a.found) { el.innerHTML = `<div class="card empty">Nothing in your books matches “${esc(a.q)}”.<br>Try different words, or add more books in <b>Get content</b>.</div>`; return; }
+    el.innerHTML = `<div class="card"><h2>${esc(a.q)}</h2>
+        ${a.confident === false ? `<div class="notice">${icon("info", 18)}<span>Your books may not cover this well. These are the closest passages, so check the sources before relying on them. Adding a book on the subject in <b>Get content</b> will help.</span></div>` : ""}
+        <div class="answer">${this._answerHtml(String(a.answer).replace(/^Your books may not cover this well[^\n]*\n?/, ""))}</div>
+        <div class="sub" style="margin-top:10px">${a.ai ? `Written by your AI assistant from the passages below.` : `Taken directly from your books, no AI. Choose an AI assistant in the integration's options to get step by step instructions.`}
+          Check anything you rely on, especially medical or safety advice.</div></div>
+      <div class="card"><h2>Sources</h2>${a.sources.map((s) => `<div class="item"><span class="ref static">${s.n}</span><div class="body"><div class="t">${esc(s.title)}</div>
+          <div class="m">${esc(this._lib?.books?.find((b) => b.id === s.book)?.title || s.book)}</div></div>
+          <div class="act"><button class="btn quiet" data-src="${s.n}">Open</button></div></div>`).join("")}</div>
+      <details class="card"><summary>Passages used</summary>${a.passages.map((p) => `<div class="passage"><b>[${p.n}] ${esc(p.title)}</b>${p.section ? ` <span class="sub">· ${esc(p.section)}</span>` : ""}<div>${esc(p.text)}</div></div>`).join("")}</details>`;
+    const open = (n) => this._openSource(a.sources.find((s) => s.n === Number(n)));
+    el.querySelectorAll("[data-ref]").forEach((b) => b.addEventListener("click", () => open(b.dataset.ref)));
+    el.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => open(b.dataset.src)));
+  }
+
+  _openSource(src) {
+    const book = this._lib?.books?.find((b) => b.id === src?.book);
+    if (!book) { this._toast("That book is not in the library any more", true); return; }
+    this._tab = "library";
+    this._openBook(book, src.path);
   }
 
   /* ---------- Get content: three clearly named places ----------
