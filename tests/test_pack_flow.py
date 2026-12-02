@@ -22,9 +22,17 @@ from .test_library import MERCURY, _make_zim
 
 DEFS = load_packs()
 FLAVOURS: dict[str, set[str]] = {}
+NO_PICTURE_EDITION = {"wikibooks_en_all"}  # the mock catalog has no maxi edition of these, to test the fallback
 for _p in DEFS["packs"]:
-    for _i in [*_p["items"], *(i for r in _p.get("regional", {}).values() for i in r)]:
+    for _i in [
+        *_p["items"],
+        *(i for r in _p.get("regional", {}).values() for i in r),
+        *(i for items in _p.get("localized", {}).values() for i in items),
+    ]:
         FLAVOURS.setdefault(_i["series"], set()).add(_i.get("flavour", ""))
+for _series, _flavours in FLAVOURS.items():
+    if _flavours & {"mini", "nopic"} and _series not in NO_PICTURE_EDITION:
+        _flavours.add("maxi")  # the catalog offers a picture edition of everything that is not already complete
 
 
 def _feed(series: str) -> bytes:
@@ -125,6 +133,61 @@ async def test_the_catalog_is_asked_once_per_series_even_across_plans(hass_ws_cl
     assert len(catalog.mock_calls) - first < first  # the second plan reused the first one's lookups
 
 
+async def test_packs_list_offers_languages_and_defaults_to_the_homes(hass, hass_ws_client, shelf) -> None:
+    ws = await hass_ws_client()
+    res = (await ask(ws, type="kiwix/packs"))["result"]
+    assert res["default_language"] == "en"
+    assert [l["id"] for l in res["languages"]][:4] == ["en", "de", "fr", "es"] and {l["code"] for l in res["languages"]} >= {"eng", "deu", "fra"}
+    hass.config.language = "de"
+    assert (await ask(ws, type="kiwix/packs"))["result"]["default_language"] == "de"
+    hass.config.language = "ja"  # no pack language for it: English
+    assert (await ask(ws, type="kiwix/packs"))["result"]["default_language"] == "en"
+
+
+async def test_a_language_plans_that_languages_books_and_says_which_it_chose(hass_ws_client, shelf, catalog) -> None:
+    ws = await hass_ws_client()
+    res = (await ask(ws, type="kiwix/pack_plan", packs=["core"], language="de", region="uk"))["result"]
+    series = {r["series"] for r in res["rows"]}
+    assert res["language"] == "de" and series == {"wikipedia_de_medicine", "wikipedia_de_top", "kochwiki.org_de_all"}
+    assert not any(s.startswith("zimgit") or s.endswith("_en") for s in series)  # the English books are not mixed in
+    both = (await ask(ws, type="kiwix/pack_plan", packs=["core"], language="de", region="uk", also_english=True))["result"]
+    both_series = {r["series"] for r in both["rows"]}
+    assert series < both_series and {"zimgit-water_en", "nhs.uk_en_medicines"} <= both_series  # English plus the UK guides
+
+
+async def test_pictures_swaps_in_the_picture_edition_and_falls_back_when_there_is_none(hass_ws_client, shelf, catalog) -> None:
+    ws = await hass_ws_client()
+    plain = (await ask(ws, type="kiwix/pack_plan", packs=["extended"], region="other"))["result"]
+    pics = (await ask(ws, type="kiwix/pack_plan", packs=["extended"], region="other", pictures=True))["result"]
+    editions = {r["series"]: r["file"].split("_")[-2] for r in pics["rows"] if r["file"]}
+    assert editions["wikipedia_en_medicine"] == "maxi" and editions["wikipedia_en_top"] == "maxi"
+    assert editions["wikibooks_en_all"] == "nopic"                       # no picture edition in the catalog: kept as it was
+    titles = {r["series"]: r["title"] for r in pics["rows"]}
+    assert titles["wikipedia_en_medicine"].endswith("with pictures")
+    assert "with pictures" not in titles["wikibooks_en_all"] and titles["wikibooks_en_all"] == [r for r in plain["rows"] if r["series"] == "wikibooks_en_all"][0]["title"]  # fell back: the old title is true again
+    water = [r for r in pics["rows"] if r["series"] == "zimgit-water_en"][0]
+    assert water["file"] == "zimgit-water_en_2026-10.zim"  # a book with a single edition is untouched
+    assert pics["pictures"] is True and plain["pictures"] is False
+    names = {r["series"] for r in plain["rows"]}
+    assert names == {r["series"] for r in pics["rows"]}, "the pictures option changes editions, never which books"
+    med = lambda res: [r for r in res["rows"] if r["series"] == "wikipedia_en_medicine"]
+    assert len(med(pics)) == 1, "mini and no-pictures both became the one picture edition"
+
+
+async def test_the_chosen_language_and_pictures_survive_a_restart(hass, hass_ws_client, hass_storage, shelf, catalog) -> None:
+    rec = Recorder()
+    rec.gate = asyncio.Event()
+    with patch("custom_components.kiwix.pack_manager._run_download", rec):
+        await ask(await hass_ws_client(), type="kiwix/pack_start", packs=["core"], language="fr", pictures=True)
+        await asyncio.sleep(0.05)
+        saved = hass_storage["kiwix.pack_queue"]["data"]
+        assert (saved["language"], saved["pictures"], saved["also_english"]) == ("fr", True, False)
+        rec.gate.set()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert any("wikipedia_fr_medicine_maxi" in n for n in rec.names)
+    assert not any("_en_" in n for n in rec.names)
+
+
 async def test_region_changes_which_country_books_are_planned(hass_ws_client, shelf, catalog) -> None:
     ws = await hass_ws_client()
     us = {r["series"] for r in (await ask(ws, type="kiwix/pack_plan", packs=["extended"], region="us"))["result"]["rows"]}
@@ -168,7 +231,7 @@ async def test_a_pack_downloads_one_book_at_a_time_and_reports_once(hass, hass_w
         "custom_components.kiwix.pack_manager.persistent_notification.async_create"
     ) as notify:
         res = (await ask(await hass_ws_client(), type="kiwix/pack_start", packs=["core"], region="other"))["result"]
-        assert res == {"started": True, "books": 11, "bytes": 110_000_000, "region": "other"}
+        assert res == {"started": True, "books": 11, "bytes": 110_000_000, "region": "other", "language": "en", "pictures": False, "also_english": False}
         assert "kiwix.pack_queue" in hass_storage  # saved, so a restart can carry on
         await hass.async_block_till_done(wait_background_tasks=True)
     assert len(rec.names) == 11 and rec.max_running == 1

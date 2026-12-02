@@ -4,14 +4,13 @@
  * The iframe has no allow-scripts, so no script in a ZIM can run; the server's CSP forbids scripts too.
  * allow-same-origin is there because some browsers refuse a fully opaque sandboxed frame. */
 
-const SUGGESTIONS = [
-  ["Wikipedia", "wikipedia"],
-  ["Medicine", "wikimed"],
-  ["Repair guides", "ifixit"],
-  ["Travel", "wikivoyage"],
-  ["Textbooks", "wikibooks"],
-  ["Dictionary", "wiktionary"],
-];
+// Friendly names for the catalog's categories. null hides a category that is not useful as a filter.
+const CATEGORY_NAMES = {
+  wikipedia: "Encyclopedias", wikibooks: "Textbooks", wikivoyage: "Travel", wiktionary: "Dictionaries", wikiquote: "Quotations",
+  wikisource: "Source texts", wikiversity: "Courses", stack_exchange: "Q&A", iFixit: "Repair guides", gutenberg: "Classic literature",
+  ted: "Talks", phet: "Science simulations", vikidia: "For children", education: "Education", mooc: "Online courses",
+  usaiddec: "Development", psiram: "Fact checks", books: "Books", other: "Other",
+};
 const FREE_SPACE_MARGIN = 256 * 1024 * 1024; // must match downloader.py
 const SESSION_REFRESH_MS = 6 * 3600 * 1000; // tokens last 12 h on the server
 
@@ -166,6 +165,23 @@ const STYLE = `
   .notice { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: var(--secondary-text-color);
             background: var(--secondary-background-color); border-radius: 10px; padding: 10px 12px; margin: 8px 0 14px; }
   .notice svg { margin-top: 1px; color: var(--primary-color); }
+  .subnav { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .subnav button { flex: 1 1 180px; text-align: left; font: inherit; color: var(--primary-text-color); cursor: pointer; padding: 12px 16px;
+                   background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 12px; display: flex; flex-direction: column; gap: 2px; }
+  .subnav button .t { font-weight: 500; }
+  .subnav button .d { font-size: 12px; color: var(--secondary-text-color); }
+  .subnav button.active { border-color: var(--primary-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 30%, transparent); }
+  .subnav button.active .t { color: var(--primary-color); }
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin: 14px 0 4px; }
+  .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--secondary-text-color); }
+  .filters select { padding: 9px 12px; font: inherit; font-size: 14px; color: var(--primary-text-color); background: var(--secondary-background-color);
+                    border: 1px solid var(--divider-color); border-radius: 20px; max-width: 240px; }
+  .opts { display: grid; gap: 8px; margin: 12px 0 14px; }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; cursor: pointer; }
+  .check input { margin-top: 3px; }
+  .check .sub { color: var(--secondary-text-color); font-size: 13px; }
+  .chip.on { background: color-mix(in srgb, var(--primary-color) 16%, transparent); border-color: var(--primary-color); color: var(--primary-color); }
+  .count { color: var(--secondary-text-color); font-size: 13px; margin: 4px 4px 8px; }
   .packhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   .packhead select, #linkfolder { padding: 9px 12px; font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
                                   border: 1px solid var(--divider-color); border-radius: 20px; }
@@ -620,55 +636,158 @@ class KiwixPanel extends HTMLElement {
       <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div></div>`;
   }
 
-  /* ---------- Get content ---------- */
+  /* ---------- Get content: three clearly named places ----------
+   * Starter packs (a ready-made set), Browse the catalog (filters) and From a link. The last choice is remembered. */
   _renderGet() {
+    const SUBS = [["packs", "Starter packs", "Ready-made sets, in your language"], ["browse", "Browse the catalog", "Filter by language and kind"], ["link", "From a link", "Paste a .zim address"]];
     if (!this._shell) {
-      this._view().innerHTML = `
-        <div id="packs"></div><div id="linkcard"></div>
-        <div class="card"><h2>Find content in the Kiwix catalog</h2>
-          <div class="sub" style="margin-bottom:14px">Names ending in <b>mini</b> or <b>no pictures</b> are small. A full Wikipedia is tens of GB.</div>
-          <form class="row-form" id="catalog-form">
-            <div class="searchbox" style="min-width:200px">${icon("search")}<input id="q" placeholder="Search, for example wikipedia" aria-label="Search the catalog" autocomplete="off"></div>
-            <input id="lang" class="lang" value="eng" aria-label="Language code" title="Three-letter language code, e.g. eng">
-            <button class="btn">Search</button></form>
-          <div class="chips">${SUGGESTIONS.map(([l, q]) => `<button class="chip" data-q="${q}">${l}</button>`).join("")}</div>
-        </div><div id="results"></div>`;
-      const run = (q) => this._searchCatalog(q);
-      this._view().querySelector("#catalog-form").addEventListener("submit", (e) => { e.preventDefault(); run(this._view().querySelector("#q").value.trim()); });
-      this._view().querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => { this._view().querySelector("#q").value = c.dataset.q; run(c.dataset.q); }));
+      let saved = null;
+      try { saved = localStorage.getItem("kiwix.sub"); } catch { /* storage may be blocked */ }
+      this._sub = SUBS.some((s) => s[0] === saved) ? saved : "packs";
+      this._view().innerHTML = `<div class="subnav" role="tablist" aria-label="Get content">${SUBS.map(([id, t, d]) =>
+        `<button role="tab" data-sub="${id}"><span class="t">${t}</span><span class="d">${d}</span></button>`).join("")}</div><div id="subview"></div>`;
+      this._view().querySelectorAll("[data-sub]").forEach((b) => b.addEventListener("click", () => {
+        this._sub = b.dataset.sub;
+        try { localStorage.setItem("kiwix.sub", this._sub); } catch { /* storage may be blocked */ }
+        this._subBuilt = null;
+        this._renderGet();
+      }));
       this._shell = true;
-      this._initPacks();
+      this._subBuilt = null;
     }
-    this._renderPacks();
-    this._renderLink();
+    this._view().querySelectorAll("[data-sub]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.sub === this._sub);
+      b.setAttribute("aria-selected", String(b.dataset.sub === this._sub));
+    });
+    const sv = this._view().querySelector("#subview");
+    if (this._subBuilt !== this._sub) {
+      this._subBuilt = this._sub;
+      sv.innerHTML = { packs: `<div id="packs"></div>`, link: `<div id="linkcard"></div>`, browse: `<div id="browse"></div><div id="results"></div>` }[this._sub];
+      if (this._sub === "packs") this._initPacks();
+      if (this._sub === "browse") this._initBrowse();
+    }
+    if (this._sub === "packs") this._renderPacks();
+    if (this._sub === "link") this._renderLink();
+    if (this._sub === "browse") { this._renderBrowse(); this._renderCatalogResults(); }
+  }
+
+  /* ---------- Get content: browse the catalog ---------- */
+  async _initBrowse() {
+    if (!this._f) {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem("kiwix.filters") || "{}"); } catch { /* ignore */ }
+      this._f = { q: "", language: saved.language, category: saved.category || "", pictures: saved.pictures || "any", maxMb: saved.maxMb || 0, sort: saved.sort || "best" };
+    }
+    this._renderBrowse();
+    try {
+      this._packs = this._packs || (await this._ws({ type: "kiwix/packs" }));
+      if (this._f.language === undefined) {
+        const def = this._packs.languages.find((l) => l.id === this._packs.default_language);
+        this._f.language = def ? def.code : "eng";
+      }
+    } catch { this._f.language = this._f.language ?? "eng"; }
+    try { this._filters = this._filters || (await this._ws({ type: "kiwix/catalog_filters" })); }
+    catch { this._filters = this._filters || { languages: [], categories: [], failed: true }; }
+    this._renderBrowse();
+    if (!this._catalog) this._loadCatalog(true);
+  }
+
+  _saveFilters() {
+    const { language, category, pictures, maxMb, sort } = this._f;
+    try { localStorage.setItem("kiwix.filters", JSON.stringify({ language, category, pictures, maxMb, sort })); } catch { /* storage may be blocked */ }
+  }
+
+  _renderBrowse() {
+    const el = this._view()?.querySelector("#browse");
+    if (!el) return;
+    const f = this._f || { q: "", language: "eng", category: "", pictures: "any", maxMb: 0, sort: "best" };
+    const typed = el.querySelector("#q")?.value ?? f.q;
+    const common = (this._packs?.languages || []).map((l) => ({ id: l.code, title: l.title }));
+    const commonIds = new Set(common.map((l) => l.id));
+    const others = (this._filters?.languages || []).filter((l) => !commonIds.has(l.id));
+    const langOpts = `<option value="" ${!f.language ? "selected" : ""}>Any language</option>
+      <optgroup label="Common">${common.map((l) => `<option value="${esc(l.id)}" ${l.id === f.language ? "selected" : ""}>${esc(l.title)}</option>`).join("")}</optgroup>
+      ${others.length ? `<optgroup label="All languages">${others.map((l) => `<option value="${esc(l.id)}" ${l.id === f.language ? "selected" : ""}>${esc(l.title)}</option>`).join("")}</optgroup>` : ""}`;
+    const cats = (this._filters?.categories || []).filter((c) => CATEGORY_NAMES[c] !== null);
+    const chip = (id, label) => `<button class="chip ${f.category === id ? "on" : ""}" data-cat="${esc(id)}" aria-pressed="${f.category === id}">${esc(label)}</button>`;
+    el.innerHTML = `<div class="card"><h2>Browse the Kiwix catalog</h2>
+      <form class="row-form" id="catalog-form">
+        <div class="searchbox" style="min-width:200px">${icon("search")}<input id="q" placeholder="Words in the title (optional)" aria-label="Search the catalog" value="${esc(typed)}" autocomplete="off"></div>
+        <button class="btn">Search</button></form>
+      <div class="filters">
+        <label>Language<select id="f-lang">${langOpts}</select></label>
+        <label>Pictures<select id="f-pic">${[["any", "Any"], ["yes", "With pictures"], ["no", "Without pictures"]].map(([v, t]) => `<option value="${v}" ${f.pictures === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label>Size<select id="f-size">${[[0, "Any size"], [100, "Under 100 MB"], [1000, "Under 1 GB"], [10000, "Under 10 GB"], [50000, "Under 50 GB"]].map(([v, t]) => `<option value="${v}" ${Number(f.maxMb) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label>Sort<select id="f-sort">${[["best", "Best match"], ["small", "Smallest first"], ["large", "Largest first"], ["new", "Newest first"], ["name", "Name"]].map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <button class="btn quiet" type="button" id="f-reset">Reset</button>
+      </div>
+      <div class="chips" aria-label="Kind of content">${chip("", "Everything")}${cats.map((c) => chip(c, CATEGORY_NAMES[c] || c)).join("")}</div>
+      ${this._filters?.failed ? `<div class="sub" style="margin-top:10px">The full language list could not be loaded; the common languages still work.</div>` : ""}
+    </div>`;
+    const $ = (s) => el.querySelector(s);
+    const change = () => { this._saveFilters(); this._loadCatalog(true); };
+    $("#catalog-form").addEventListener("submit", (e) => { e.preventDefault(); this._f.q = $("#q").value.trim(); this._loadCatalog(true); });
+    $("#f-lang").addEventListener("change", (e) => { this._f.language = e.target.value; change(); });
+    $("#f-pic").addEventListener("change", (e) => { this._f.pictures = e.target.value; this._saveFilters(); this._renderCatalogResults(); });
+    $("#f-size").addEventListener("change", (e) => { this._f.maxMb = Number(e.target.value); this._saveFilters(); this._renderCatalogResults(); });
+    $("#f-sort").addEventListener("change", (e) => { this._f.sort = e.target.value; this._saveFilters(); this._renderCatalogResults(); });
+    $("#f-reset").addEventListener("click", () => {
+      const def = this._packs?.languages.find((l) => l.id === this._packs.default_language);
+      this._f = { q: "", language: def ? def.code : "eng", category: "", pictures: "any", maxMb: 0, sort: "best" };
+      this._saveFilters(); this._renderBrowse(); this._loadCatalog(true);
+    });
+    el.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => { this._f.category = b.dataset.cat; this._renderBrowse(); change(); }));
+  }
+
+  /** Load the first page (reset) or the next one of the catalog for the current server-side filters. */
+  async _loadCatalog(reset) {
+    const f = this._f;
+    const seq = (this._catSeq = (this._catSeq || 0) + 1);
+    const prev = reset ? [] : this._catalog?.results || [];
+    this._catalog = { loading: reset, more: !reset, results: prev, total: this._catalog?.total || 0 };
+    this._renderCatalogResults();
+    try {
+      const res = await this._ws({
+        type: "kiwix/catalog", query: f.q || undefined, language: f.language || undefined, category: f.category || undefined,
+        count: 30, start: prev.length,
+      });
+      if (seq !== this._catSeq) return; // a newer search replaced this one
+      this._catalog = { results: [...prev, ...res.results], total: res.total };
+    } catch (err) {
+      if (seq !== this._catSeq) return;
+      this._catalog = { error: err.message, results: prev, total: 0 };
+    }
     this._renderCatalogResults();
   }
 
-  async _searchCatalog(q) {
-    if (!q) return;
-    this._catalog = { loading: true, results: [] };
-    this._renderCatalogResults();
-    try {
-      const lang = this._view().querySelector("#lang").value.trim();
-      const res = await this._ws({ type: "kiwix/catalog", query: q, language: lang || undefined, count: 30 });
-      this._catalog = { results: res.results };
-    } catch (err) {
-      this._catalog = { error: err.message, results: [] };
-    }
-    this._renderCatalogResults();
+  _visibleResults() {
+    const f = this._f || {};
+    let list = (this._catalog?.results || []).filter((r) =>
+      (f.pictures === "yes" ? r.pictures === true : f.pictures === "no" ? r.pictures === false : true) && (!f.maxMb || r.size_mb <= f.maxMb));
+    const by = { small: (a, b) => a.size_mb - b.size_mb, large: (a, b) => b.size_mb - a.size_mb, new: (a, b) => b.updated.localeCompare(a.updated), name: (a, b) => a.title.localeCompare(b.title) }[f.sort];
+    if (by) list = [...list].sort(by);
+    return list;
   }
 
   _renderCatalogResults() {
-    const el = this._view().querySelector("#results");
+    const el = this._view()?.querySelector("#results");
     if (!el) return;
     const c = this._catalog;
     if (!c) { el.innerHTML = ""; return; }
     if (c.loading) { el.innerHTML = `<div class="card empty">Searching the catalog…</div>`; return; }
     if (c.error) { el.innerHTML = `<div class="card err">${esc(c.error)}</div>`; return; }
-    if (!c.results.length) { el.innerHTML = `<div class="card empty">Nothing found.<br>Try a shorter search, or another language code.</div>`; return; }
+    const list = this._visibleResults();
+    const hidden = c.results.length - list.length;
+    if (!list.length) {
+      el.innerHTML = `<div class="card empty">${c.results.length ? `${c.results.length} loaded, but your picture and size filters hide them all.` : "Nothing found."}<br>Try another language or kind, or clear the search words.</div>`;
+      return;
+    }
     const free = this._lib?.sources?.[0]?.free_bytes;
     const downloads = this._lib?.downloads || {};
-    el.innerHTML = `<div class="card">${c.results.map((r, i) => {
+    const langName = (code) => (this._packs?.languages.find((l) => l.code === code)?.title) || (this._filters?.languages.find((l) => l.id === code)?.title) || code;
+    const more = c.results.length < c.total;
+    el.innerHTML = `<div class="count">${c.total} ${c.total === 1 ? "book matches" : "books match"}${hidden ? ` · ${hidden} hidden by your picture or size filter` : ""}${this._f.sort !== "best" ? " · sorted among the books loaded so far" : ""}</div>
+      <div class="card">${list.map((r, i) => {
       const need = r.size_mb * 1e6 + FREE_SPACE_MARGIN;
       const tooBig = free != null && need > free;
       const p = downloads[r.file] || (this._busy[r.file] ? { bytes: 0, total: 0 } : null);
@@ -680,13 +799,16 @@ class KiwixPanel extends HTMLElement {
       return `<div class="item">${tile(r.title, 48)}<div class="body">
           <div class="t">${esc(r.title)}</div>
           <div class="d">${esc(r.summary)}</div>
-          <div class="m">${fl ? `<span class="badge">${esc(fl)}</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span><span>updated ${esc(r.updated)}</span><span>${esc(r.file)}</span></div>
+          <div class="m">${r.language ? `<span class="badge plain">${esc(langName(r.language))}</span>` : ""}${fl ? `<span class="badge">${esc(fl)}</span>` : ""}${r.pictures === false && fl !== FLAVOURS.nopic ? `<span class="badge plain">No pictures</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span>${r.articles ? `<span>${r.articles.toLocaleString()} articles</span>` : ""}<span>updated ${esc(r.updated)}</span></div>
+          ${r.have && !r.installed ? `<div class="sub">You already have “${esc(r.have.title)}”${r.have.date ? ` (${esc(r.have.date)})` : ""}${r.have.edition ? `, ${esc(r.have.edition)} edition` : ""}. This is a different date or edition of the same book.</div>` : ""}
           ${p && !r.installed ? `<div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
             <div class="m"><span data-label>${p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</span></div>` : ""}
           ${tooBig && !r.installed && !p ? `<div class="warn">Needs about ${fmtBytes(need)}; only ${fmtBytes(free)} free in ${esc(this._lib.sources[0].path)}.</div>` : ""}
         </div><div class="act">${action}</div></div>`;
-    }).join("")}</div>`;
-    el.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", () => this._download(c.results[b.dataset.dl])));
+    }).join("")}</div>
+      ${more ? `<div style="text-align:center;margin:14px 0"><button class="btn quiet" id="more" ${c.more ? "disabled" : ""}>${c.more ? "Loading…" : `Show more (${c.total - c.results.length} left)`}</button></div>` : ""}`;
+    el.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", () => this._download(list[b.dataset.dl])));
+    el.querySelector("#more")?.addEventListener("click", () => this._loadCatalog(false));
   }
 
   async _download(r) {
@@ -713,21 +835,33 @@ class KiwixPanel extends HTMLElement {
         try { saved = localStorage.getItem("kiwix.region"); } catch { /* storage may be blocked */ }
         this._region = saved && this._packs.regions.some((r) => r.id === saved) ? saved : this._packs.default_region;
       }
+      if (!this._plang) {
+        let saved = null;
+        try { saved = localStorage.getItem("kiwix.language"); } catch { /* storage may be blocked */ }
+        this._plang = saved && this._packs.languages.some((l) => l.id === saved) ? saved : this._packs.default_language;
+        try { this._pictures = localStorage.getItem("kiwix.pictures") === "1"; this._english = localStorage.getItem("kiwix.english") === "1"; } catch { /* ignore */ }
+      }
     } catch (err) { this._packsError = err.message; }
     this._renderPacks();
   }
 
   async _loadPlan() {
     if (!this._packSel) { this._plan = null; this._renderPacks(); return; }
-    const key = `${this._packSel}|${this._region}`;
+    const key = JSON.stringify(this._packOpts());
     this._plan = { loading: true };
     this._renderPacks();
     try {
-      const res = await this._ws({ type: "kiwix/pack_plan", packs: [this._packSel], region: this._region, include: [...(this._include || [])] });
-      if (key !== `${this._packSel}|${this._region}`) return; // the choice changed meanwhile
+      const res = await this._ws({ type: "kiwix/pack_plan", ...this._packOpts() });
+      if (key !== JSON.stringify(this._packOpts())) return; // the choice changed meanwhile
       this._plan = res;
     } catch (err) { this._plan = { error: err.message }; }
     this._renderPacks();
+  }
+
+  /** Everything that decides what a pack contains; sent to both the plan and the download. */
+  _packOpts() {
+    return { packs: [this._packSel], region: this._region, language: this._plang, pictures: !!this._pictures,
+             also_english: this._plang !== "en" && !!this._english, include: [...(this._include || [])] };
   }
 
   _renderPacks() {
@@ -743,9 +877,16 @@ class KiwixPanel extends HTMLElement {
     el.innerHTML = `<div class="card">
       <h2>Starter packs</h2>
       <div class="notice">${icon("info", 18)}<span>${esc(P.disclaimer)}</span></div>
-      <div class="packhead"><label for="region">Where are you?</label>
-        <select id="region" ${run ? "disabled" : ""}>${P.regions.map((r) => `<option value="${esc(r.id)}" ${r.id === this._region ? "selected" : ""}>${esc(r.title)}</option>`).join("")}</select>
-        <span class="sub">Some books are written for one country.</span></div>
+      <div class="filters">
+        <label>Language<select id="plang" ${run ? "disabled" : ""}>${P.languages.map((l) => `<option value="${esc(l.id)}" ${l.id === this._plang ? "selected" : ""}>${esc(l.title)}</option>`).join("")}</select></label>
+        <label>Where are you?<select id="region" ${run ? "disabled" : ""}>${P.regions.map((r) => `<option value="${esc(r.id)}" ${r.id === this._region ? "selected" : ""}>${esc(r.title)}</option>`).join("")}</select></label>
+      </div>
+      <div class="opts">
+        <label class="check"><input type="checkbox" id="ppics" ${this._pictures ? "checked" : ""} ${run ? "disabled" : ""}>
+          <span><b>Include pictures</b><span class="sub"> Photos and diagrams make books much larger (often 2 to 3 times). Without them the text is complete. Tick it to see exact sizes in the list below.</span></span></label>
+        ${this._plang !== "en" ? `<label class="check"><input type="checkbox" id="peng" ${this._english ? "checked" : ""} ${run ? "disabled" : ""}>
+          <span><b>Also add the English books</b><span class="sub"> Practical survival and repair libraries exist only in English, so ${esc(P.languages.find((l) => l.id === this._plang)?.title || "your language")} packs are thinner. Ticking this adds them.</span></span></label>` : ""}
+      </div>
       <div class="packs">${P.packs.map((p) => `
         <button class="pack ${p.id === this._packSel ? "sel" : ""}" data-pack="${esc(p.id)}" aria-pressed="${p.id === this._packSel}" ${run ? "disabled" : ""}>
           <div class="t">${esc(p.title)}</div><div class="sub">${esc(p.summary)}</div></button>`).join("")}</div>
@@ -757,6 +898,24 @@ class KiwixPanel extends HTMLElement {
       this._include = new Set();
       this._loadPlan();
     }));
+    $("#plang")?.addEventListener("change", (e) => {
+      this._plang = e.target.value;
+      try { localStorage.setItem("kiwix.language", this._plang); } catch { /* storage may be blocked */ }
+      this._include = new Set();
+      this._loadPlan();
+    });
+    $("#ppics")?.addEventListener("change", (e) => {
+      this._pictures = e.target.checked;
+      try { localStorage.setItem("kiwix.pictures", this._pictures ? "1" : "0"); } catch { /* ignore */ }
+      this._include = new Set();
+      this._loadPlan();
+    });
+    $("#peng")?.addEventListener("change", (e) => {
+      this._english = e.target.checked;
+      try { localStorage.setItem("kiwix.english", this._english ? "1" : "0"); } catch { /* ignore */ }
+      this._include = new Set();
+      this._loadPlan();
+    });
     $("#region")?.addEventListener("change", (e) => {
       this._region = e.target.value;
       try { localStorage.setItem("kiwix.region", this._region); } catch { /* storage may be blocked */ }
@@ -823,7 +982,7 @@ class KiwixPanel extends HTMLElement {
 
   async _startPack() {
     try {
-      const res = await this._ws({ type: "kiwix/pack_start", packs: [this._packSel], region: this._region, include: [...(this._include || [])] });
+      const res = await this._ws({ type: "kiwix/pack_start", ...this._packOpts() });
       this._toast(res.started ? `Downloading ${res.books} books, one at a time` : res.reason);
     } catch (err) { this._toast(err.message, true); }
     await this._loadLibrary();

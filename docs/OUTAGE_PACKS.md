@@ -106,3 +106,9 @@ Tier 1 + 2 + 3 = about 78.6 GB, or about 75.9 GB once the redundant `top_nopic` 
 - Keep a printed copy of the most important pages (water, first aid) as well. A dead server or a flat
   battery makes all of this unreachable.
 - Content licences differ per book. See [NOTICE](../NOTICE).
+
+## Other languages and pictures
+
+The tiers above describe the English packs. The panel offers the same three tiers in 13 languages (English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Swedish, Russian, Czech, Romanian, Greek). They are built only from books the Kiwix catalog actually has in that language, so they are thinner: WikiMed exists for German, French, Spanish, Italian, Portuguese and Russian; iFixit repair guides for German, French, Spanish, Italian, Portuguese, Dutch and Russian; the practical survival libraries (water, food, field medicine, repair, radio) exist only in English. Ticking "Also add the English books" adds them. Non-English lists and titles are unreviewed by native speakers.
+
+**Include pictures** swaps each text-only edition (mini, no pictures) for the edition with pictures, or keeps the text-only one if the catalog has no picture edition. Sizes grow a lot: English Core 1.3 GB becomes about 3 GB, Extended 15 GB becomes about 21 GB, and Comprehensive (all of English Wikipedia and more) about 77 GB becomes about 158 GB. The panel shows the exact figure before anything downloads.

@@ -6,7 +6,7 @@ import pytest
 
 from custom_components.kiwix.packs import (
     COVERED, DOWNLOAD, DOWNLOADING, INSTALLED, NOT_FOUND, SUPERSEDED, UPGRADE,
-    Installed, Offer, Wanted, expand, load_packs, parse_stem, plan, region_for_country, satisfies, summarise,
+    Installed, Offer, Wanted, expand, language_for, language_ids, load_packs, parse_stem, plan, region_for_country, satisfies, summarise,
 )
 
 DEFS = load_packs()
@@ -242,3 +242,77 @@ def test_rows_list_what_needs_doing_first() -> None:
     rows = plan(wanted, [have("zimgit-water_en")], offers_for(wanted))
     first_done = next(i for i, r in enumerate(rows) if r.status == INSTALLED)
     assert all(r.status != DOWNLOAD for r in rows[first_done:])
+
+
+# ---------- languages and pictures ----------
+
+def series_of(wanted) -> set[str]:
+    return {w.series for w in wanted}
+
+
+def test_every_language_is_described_and_has_books_for_every_pack() -> None:
+    langs = DEFS["languages"]
+    assert langs[0]["id"] == "en" and len({l["id"] for l in langs}) == len(langs)
+    assert all(len(l["code"]) == 3 and l["title"] for l in langs)  # the catalog filters by three-letter codes
+    ids = set(language_ids(DEFS))
+    for pack in DEFS["packs"]:
+        assert set(pack["localized"]) == ids - {"en"}, f"{pack['id']}: every language needs a list, even if short"
+        for lang, items in pack["localized"].items():
+            assert items, f"{pack['id']}/{lang} is empty"
+            for item in items:
+                assert f"_{lang}_" in item["series"] or "_mul_" in item["series"] or item["series"].endswith(f"_{lang}_all"), (lang, item["series"])
+
+
+def test_a_language_gets_its_own_books_and_not_the_english_ones() -> None:
+    de = series_of(expand(["core"], DEFS, language="de"))
+    assert de == {"wikipedia_de_medicine", "wikipedia_de_top", "kochwiki.org_de_all"}
+    fr = series_of(expand(["core"], DEFS, language="fr"))
+    assert {"cuisinelibre.org_fr_all", "ekopedia_fr_all", "wikipedia_fr_medicine"} <= fr
+    assert "wikipedia_nl_medicine" not in series_of(expand(["extended"], DEFS, language="nl"))  # no Dutch WikiMed exists
+    assert "ifixit_pl_all" not in series_of(expand(["extended"], DEFS, language="pl"))          # nor Polish iFixit
+
+
+def test_english_books_can_be_added_to_another_language_and_bring_the_regions_guides() -> None:
+    plain = series_of(expand(["core"], DEFS, "uk", "de"))
+    both = series_of(expand(["core"], DEFS, "uk", "de", also_english=True))
+    assert plain < both and {"zimgit-water_en", "nhs.uk_en_medicines", "beready.campaign.gov.uk_en_all"} <= both
+    assert "nhs.uk_en_medicines" not in series_of(expand(["core"], DEFS, "uk", "de"))  # the region only matters with English books
+
+
+def test_packs_still_build_on_each_other_in_every_language() -> None:
+    for lang in language_ids(DEFS)[1:]:
+        core, ext, comp = (series_of(expand([p], DEFS, language=lang)) for p in ("core", "extended", "comprehensive"))
+        assert core < ext < comp, lang
+
+
+def test_bigger_editions_still_replace_smaller_ones_in_a_language() -> None:
+    wanted = expand(["extended"], DEFS, language="de")
+    rows = plan(wanted, [], offers_for(wanted))
+    assert by_series(rows, "wikipedia_de_top", "mini").status == SUPERSEDED
+    assert by_series(rows, "wikipedia_de_top", "nopic").status == DOWNLOAD
+
+
+@pytest.mark.parametrize(("home", "pack_language"), [("de", "de"), ("pt-BR", "pt"), ("ru", "ru"), ("en-GB", "en"), ("ja", "en"), (None, "en")])
+def test_the_homes_language_picks_the_pack_language(home, pack_language) -> None:
+    assert language_for(home, DEFS) == pack_language
+
+
+def test_pictures_swaps_mini_and_no_pictures_editions_for_the_picture_edition() -> None:
+    wanted = {(w.series, w.flavour): w for w in expand(["extended"], DEFS, pictures=True)}
+    assert ("wikipedia_en_medicine", "maxi") in wanted and ("wikipedia_en_medicine", "mini") not in wanted
+    top = wanted[("wikipedia_en_top", "maxi")]
+    assert top.fallback == "nopic"  # the bigger of the editions it replaced, if the catalog lacks a picture edition
+    assert wanted[("wikipedia_en_medicine", "maxi")].fallback == "nopic"  # mini (core) and nopic (extended) became one book
+    assert ("zimgit-water_en", "") in wanted and wanted[("zimgit-water_en", "")].fallback == ""   # one edition: untouched
+    assert ("wikiciv_en_all", "maxi") in wanted and wanted[("wikiciv_en_all", "maxi")].fallback == ""  # already complete
+
+
+def test_a_picture_edition_is_not_titled_no_pictures() -> None:
+    w = {(w.series, w.flavour): w for w in expand(["core"], DEFS, pictures=True)}[("wikipedia_en_medicine", "maxi")]
+    assert "no pictures" not in w.title and "start of each" not in w.title and w.title.endswith("with pictures")
+    assert "no pictures" in w.plain_title  # shown instead if the catalog has no picture edition
+
+
+def test_without_pictures_nothing_changes() -> None:
+    assert expand(["extended"], DEFS, pictures=False) == expand(["extended"], DEFS)
+    assert all(w.fallback == "" for w in expand(["comprehensive"], DEFS, language="de"))

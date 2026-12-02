@@ -47,14 +47,18 @@ PACK_SCHEMA = vol.Schema(
     {
         vol.Required("packs"): vol.All(cv.ensure_list, [str], vol.Length(min=1)),
         vol.Optional("region"): str,
+        vol.Optional("language"): str,
+        vol.Optional("pictures", default=False): cv.boolean,
+        vol.Optional("also_english", default=False): cv.boolean,
         vol.Optional("include", default=[]): vol.All(cv.ensure_list, [str]),
     }
 )
 CATALOG_SCHEMA = vol.Schema(
     {
-        vol.Required("query"): vol.All(str, vol.Length(min=1)),
-        vol.Optional("language"): str,
-        vol.Optional("count", default=10): vol.All(int, vol.Range(min=1, max=50)),
+        vol.Optional("query", default=""): str,
+        vol.Optional("language"): str,  # three-letter code such as deu
+        vol.Optional("category"): str,  # wikipedia, wikibooks, ifixit...
+        vol.Optional("count", default=10): vol.All(int, vol.Range(min=1, max=100)),
     }
 )
 
@@ -81,11 +85,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         return await updates.start_update(hass, call.data["book"])
 
     async def download_pack(call: ServiceCall) -> dict[str, Any]:
-        return await pack_manager.start_pack(hass, call.data["packs"], call.data.get("region"), call.data["include"])
+        d = call.data
+        return await pack_manager.start_pack(
+            hass, d["packs"], d.get("region"), d["include"], d.get("language"), d["pictures"], d["also_english"]
+        )
 
     async def search_catalog(call: ServiceCall) -> dict[str, Any]:
-        results = await manager.search_catalog(hass, call.data["query"], call.data.get("language"), call.data["count"])
-        return {"results": results}
+        results, total = await manager.search_catalog(
+            hass, call.data["query"], call.data.get("language"), call.data["count"], call.data.get("category")
+        )
+        return {"results": results, "total": total}
 
     reg = hass.services.async_register
     reg(DOMAIN, SERVICE_LOOKUP, lookup, schema=LOOKUP_SCHEMA, supports_response=SupportsResponse.ONLY)

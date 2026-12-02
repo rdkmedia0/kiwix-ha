@@ -7,7 +7,7 @@ Offline reference library for Home Assistant. Reads Kiwix ZIM archives, shows th
 What works today:
 
 - A **Kiwix** sidebar panel (admins only):
-  - **Get content** has three ways in. **Starter packs** are suggested sets of books (small, extended, comprehensive) that you can tune to your country; the panel shows what each would download and what you already have, so nothing is downloaded twice. **Download from a link** takes any https link to a `.zim` file. **Search the catalog** finds anything else. Download progress shows where you clicked.
+  - **Get content** has three clearly named places. **Starter packs** are suggested sets of books (small, extended, comprehensive) in 13 European languages (English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Swedish, Russian, Czech, Romanian, Greek), tuned to your country. An **Include pictures** option swaps the text-only editions for the ones with images (usually 2 to 3 times larger; the list shows exact sizes), and non-English packs can **also add the English books**, because practical survival and repair libraries exist only in English. The panel shows what each pack would download and what you already have, so nothing is downloaded twice. **Browse the catalog** filters by language, kind (encyclopedias, textbooks, repair guides, travel, dictionaries...), pictures and size, sorts, and pages through the results. **From a link** takes any https link to a `.zim` file. Your last choices are remembered. Download progress shows where you clicked.
   - Starter packs are the maintainer's suggestions, not reviewed or endorsed by Kiwix or any medical or emergency organisation. See [docs/OUTAGE_PACKS.md](docs/OUTAGE_PACKS.md). The lists live in `packs.json`; change them with a pull request.
   - **Library** is where your books live: a grid, a list or a cover flow carousel, with optional search. Opening a book shows its real pages, with their own styles and images, in a sandboxed frame. Every book has an **Update** icon (lit when the Kiwix catalog has a newer version; the old copy is removed only after the new one has downloaded and opens) and a **Bin** icon. Both ask you to confirm. Downloads in progress and storage are on the same page. Back and Forward step through the pages you read, Home returns to the shelf, the book name in the breadcrumb opens its front page, and each book remembers where you stopped ("Continue: ..."). Shortcuts: `/` to search, Alt+Left and Alt+Right for back and forward.
 - `kiwix.lookup` returns the opening sentences of the best match for a topic, with alternatives, and a `spoken` version without brackets, dates and pronunciation guides. No AI model needed.
@@ -15,7 +15,7 @@ What works today:
 - Actions: `kiwix.lookup`, `kiwix.search_catalog`, `kiwix.download`, `kiwix.download_pack`, `kiwix.update_book`, `kiwix.delete`, `kiwix.rescan`.
 - ZIM files live in `/share/kiwix` by default, created for you. You can choose other folders under `/media` or `/share` when you set it up.
 
-Not yet: starter packs in other languages, JavaScript-driven ZIMs (scripts are blocked for safety), and the optional add-on with a local model.
+Not yet: JavaScript-driven ZIMs (scripts are blocked for safety), and the optional add-on with a local model.
 
 ## Install with HACS
 

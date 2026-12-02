@@ -28,13 +28,18 @@ delete:
 search_catalog:
   fields:
     query:
-      required: true
+      required: false
       example: wikipedia
       selector:
         text:
     language:
       required: false
       example: eng
+      selector:
+        text:
+    category:
+      required: false
+      example: wikipedia
       selector:
         text:
     count:

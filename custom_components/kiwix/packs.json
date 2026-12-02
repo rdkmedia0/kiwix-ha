@@ -1,9 +1,25 @@
 {
   "version": 1,
   "regions": [
-    {"id": "us", "title": "United States", "countries": ["US"]},
-    {"id": "uk", "title": "United Kingdom", "countries": ["GB"]},
-    {"id": "other", "title": "Another country (no local guides yet)", "countries": []}
+    {
+      "id": "us",
+      "title": "United States",
+      "countries": [
+        "US"
+      ]
+    },
+    {
+      "id": "uk",
+      "title": "United Kingdom",
+      "countries": [
+        "GB"
+      ]
+    },
+    {
+      "id": "other",
+      "title": "Another country (no local guides yet)",
+      "countries": []
+    }
   ],
   "disclaimer": "Starter packs are suggestions by this project's maintainer. They have not been reviewed or endorsed by Kiwix or by any medical or emergency organisation. Medical books are reference material, not a substitute for a clinician. Check anything you rely on.",
   "packs": [
@@ -13,23 +29,256 @@
       "summary": "Field medicine, water, food, shelter, repair and radio. Fits on any USB stick.",
       "includes": [],
       "items": [
-        {"series": "zimgit-medicine_en", "title": "Field and emergency medicine books"},
-        {"series": "wikipedia_en_medicine", "flavour": "mini", "title": "WikiMed: the start of each medical article, no pictures", "covered_by": ["wikipedia_en_all"]},
-        {"series": "zimgit-water_en", "title": "Collecting and purifying water"},
-        {"series": "zimgit-food-preparation_en", "title": "Preparing and preserving food"},
-        {"series": "usda-2015_en", "title": "USDA guide to home canning"},
-        {"series": "zimgit-post-disaster_en", "title": "Post-disaster resource library"},
-        {"series": "zimgit-knots_en", "title": "Knots, ladders and sutures"},
-        {"series": "wikiciv_en_all", "flavour": "maxi", "title": "Rebuilding technology from scratch"},
-        {"series": "restarters_en_all", "flavour": "maxi", "title": "How things work and how to fix them"},
-        {"series": "ham.stackexchange.com_en_all", "title": "Amateur radio Q&A"},
-        {"series": "wikivet.net_en_all", "flavour": "maxi", "title": "Veterinary medicine"},
-        {"series": "irp.fas.org_en_military-medicine", "title": "Military medicine manuals"}
+        {
+          "series": "zimgit-medicine_en",
+          "title": "Field and emergency medicine books"
+        },
+        {
+          "series": "wikipedia_en_medicine",
+          "flavour": "mini",
+          "title": "WikiMed: the start of each medical article, no pictures",
+          "covered_by": [
+            "wikipedia_en_all"
+          ]
+        },
+        {
+          "series": "zimgit-water_en",
+          "title": "Collecting and purifying water"
+        },
+        {
+          "series": "zimgit-food-preparation_en",
+          "title": "Preparing and preserving food"
+        },
+        {
+          "series": "usda-2015_en",
+          "title": "USDA guide to home canning"
+        },
+        {
+          "series": "zimgit-post-disaster_en",
+          "title": "Post-disaster resource library"
+        },
+        {
+          "series": "zimgit-knots_en",
+          "title": "Knots, ladders and sutures"
+        },
+        {
+          "series": "wikiciv_en_all",
+          "flavour": "maxi",
+          "title": "Rebuilding technology from scratch"
+        },
+        {
+          "series": "restarters_en_all",
+          "flavour": "maxi",
+          "title": "How things work and how to fix them"
+        },
+        {
+          "series": "ham.stackexchange.com_en_all",
+          "title": "Amateur radio Q&A"
+        },
+        {
+          "series": "wikivet.net_en_all",
+          "flavour": "maxi",
+          "title": "Veterinary medicine"
+        },
+        {
+          "series": "irp.fas.org_en_military-medicine",
+          "title": "Military medicine manuals"
+        }
       ],
       "regional": {
         "uk": [
-          {"series": "nhs.uk_en_medicines", "title": "NHS Medicines A to Z: how medicines work, doses and warnings"},
-          {"series": "beready.campaign.gov.uk_en_all", "title": "Be Ready (UK government): preparing for emergencies"}
+          {
+            "series": "nhs.uk_en_medicines",
+            "title": "NHS Medicines A to Z: how medicines work, doses and warnings"
+          },
+          {
+            "series": "beready.campaign.gov.uk_en_all",
+            "title": "Be Ready (UK government): preparing for emergencies"
+          }
+        ]
+      },
+      "localized": {
+        "de": [
+          {
+            "series": "wikipedia_de_medicine",
+            "flavour": "nopic",
+            "title": "WikiMed medical encyclopedia (Deutsch)",
+            "covered_by": [
+              "wikipedia_de_all"
+            ]
+          },
+          {
+            "series": "wikipedia_de_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Deutsch)",
+            "covered_by": [
+              "wikipedia_de_all"
+            ]
+          },
+          {
+            "series": "kochwiki.org_de_all",
+            "flavour": "nopic",
+            "title": "Koch-Wiki: recipes"
+          }
+        ],
+        "fr": [
+          {
+            "series": "wikipedia_fr_medicine",
+            "flavour": "nopic",
+            "title": "WikiMed medical encyclopedia (Français)",
+            "covered_by": [
+              "wikipedia_fr_all"
+            ]
+          },
+          {
+            "series": "wikipedia_fr_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Français)",
+            "covered_by": [
+              "wikipedia_fr_all"
+            ]
+          },
+          {
+            "series": "cuisinelibre.org_fr_all",
+            "title": "Cuisine libre: recipes"
+          },
+          {
+            "series": "ekopedia_fr_all",
+            "flavour": "nopic",
+            "title": "Ekopedia: sustainable living"
+          }
+        ],
+        "es": [
+          {
+            "series": "wikipedia_es_medicine",
+            "flavour": "nopic",
+            "title": "WikiMed medical encyclopedia (Español)",
+            "covered_by": [
+              "wikipedia_es_all"
+            ]
+          },
+          {
+            "series": "wikipedia_es_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Español)",
+            "covered_by": [
+              "wikipedia_es_all"
+            ]
+          }
+        ],
+        "it": [
+          {
+            "series": "wikipedia_it_medicine",
+            "flavour": "nopic",
+            "title": "WikiMed medical encyclopedia (Italiano)",
+            "covered_by": [
+              "wikipedia_it_all"
+            ]
+          },
+          {
+            "series": "wikipedia_it_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Italiano)",
+            "covered_by": [
+              "wikipedia_it_all"
+            ]
+          }
+        ],
+        "pt": [
+          {
+            "series": "wikipedia_pt_medicine",
+            "flavour": "nopic",
+            "title": "WikiMed medical encyclopedia (Português)",
+            "covered_by": [
+              "wikipedia_pt_all"
+            ]
+          },
+          {
+            "series": "wikipedia_pt_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Português)",
+            "covered_by": [
+              "wikipedia_pt_all"
+            ]
+          }
+        ],
+        "nl": [
+          {
+            "series": "wikipedia_nl_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Nederlands)",
+            "covered_by": [
+              "wikipedia_nl_all"
+            ]
+          }
+        ],
+        "pl": [
+          {
+            "series": "wikipedia_pl_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Polski)",
+            "covered_by": [
+              "wikipedia_pl_all"
+            ]
+          }
+        ],
+        "sv": [
+          {
+            "series": "wikipedia_sv_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Svenska)",
+            "covered_by": [
+              "wikipedia_sv_all"
+            ]
+          }
+        ],
+        "ru": [
+          {
+            "series": "wikipedia_ru_medicine",
+            "flavour": "nopic",
+            "title": "WikiMed medical encyclopedia (Русский)",
+            "covered_by": [
+              "wikipedia_ru_all"
+            ]
+          },
+          {
+            "series": "wikipedia_ru_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Русский)",
+            "covered_by": [
+              "wikipedia_ru_all"
+            ]
+          }
+        ],
+        "cs": [
+          {
+            "series": "wikipedia_cs_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Čeština)",
+            "covered_by": [
+              "wikipedia_cs_all"
+            ]
+          }
+        ],
+        "ro": [
+          {
+            "series": "wikipedia_ro_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Română)",
+            "covered_by": [
+              "wikipedia_ro_all"
+            ]
+          }
+        ],
+        "el": [
+          {
+            "series": "wikipedia_el_top",
+            "flavour": "mini",
+            "title": "Best of Wikipedia, the start of each article (Ελληνικά)",
+            "covered_by": [
+              "wikipedia_el_all"
+            ]
+          }
         ]
       }
     },
@@ -37,23 +286,329 @@
       "id": "extended",
       "title": "Starter: extended",
       "summary": "Adds full medical articles, repair guides, building, growing food and textbooks. Includes the small pack.",
-      "includes": ["core"],
+      "includes": [
+        "core"
+      ],
       "items": [
-        {"series": "wikipedia_en_medicine", "flavour": "nopic", "title": "WikiMed: full medical articles, no pictures", "covered_by": ["wikipedia_en_all"]},
-        {"series": "ifixit_en_all", "title": "iFixit repair guides"},
-        {"series": "appropedia_en_all", "flavour": "maxi", "title": "Sustainable building, water, energy and sanitation"},
-        {"series": "cd3wdproject.org_en_all", "title": "900+ technical documents on appropriate technology"},
-        {"series": "gardening.stackexchange.com_en_all", "title": "Growing food Q&A"},
-        {"series": "woodworking.stackexchange.com_en_all", "title": "Woodworking Q&A"},
-        {"series": "bicycles.stackexchange.com_en_all", "title": "Bicycle repair Q&A"},
-        {"series": "medicalsciences.stackexchange.com_en_all", "title": "Medical Q&A"},
-        {"series": "wikibooks_en_all", "flavour": "nopic", "title": "Open textbooks and manuals"},
-        {"series": "wikipedia_en_top", "flavour": "nopic", "title": "The best 50,000 Wikipedia articles, no pictures", "covered_by": ["wikipedia_en_all"]}
+        {
+          "series": "wikipedia_en_medicine",
+          "flavour": "nopic",
+          "title": "WikiMed: full medical articles, no pictures",
+          "covered_by": [
+            "wikipedia_en_all"
+          ]
+        },
+        {
+          "series": "ifixit_en_all",
+          "title": "iFixit repair guides"
+        },
+        {
+          "series": "appropedia_en_all",
+          "flavour": "maxi",
+          "title": "Sustainable building, water, energy and sanitation"
+        },
+        {
+          "series": "cd3wdproject.org_en_all",
+          "title": "900+ technical documents on appropriate technology"
+        },
+        {
+          "series": "gardening.stackexchange.com_en_all",
+          "title": "Growing food Q&A"
+        },
+        {
+          "series": "woodworking.stackexchange.com_en_all",
+          "title": "Woodworking Q&A"
+        },
+        {
+          "series": "bicycles.stackexchange.com_en_all",
+          "title": "Bicycle repair Q&A"
+        },
+        {
+          "series": "medicalsciences.stackexchange.com_en_all",
+          "title": "Medical Q&A"
+        },
+        {
+          "series": "wikibooks_en_all",
+          "flavour": "nopic",
+          "title": "Open textbooks and manuals"
+        },
+        {
+          "series": "wikipedia_en_top",
+          "flavour": "nopic",
+          "title": "The best 50,000 Wikipedia articles, no pictures",
+          "covered_by": [
+            "wikipedia_en_all"
+          ]
+        }
       ],
       "regional": {
         "us": [
-          {"series": "ready.gov_en_all", "title": "Ready.gov (US government): plan ahead for disasters"},
-          {"series": "medlineplus.gov_en_all", "title": "MedlinePlus (US National Library of Medicine): patient health information"}
+          {
+            "series": "ready.gov_en_all",
+            "title": "Ready.gov (US government): plan ahead for disasters"
+          },
+          {
+            "series": "medlineplus.gov_en_all",
+            "title": "MedlinePlus (US National Library of Medicine): patient health information"
+          }
+        ]
+      },
+      "localized": {
+        "de": [
+          {
+            "series": "wikipedia_de_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Deutsch)",
+            "covered_by": [
+              "wikipedia_de_all"
+            ]
+          },
+          {
+            "series": "ifixit_de_all",
+            "title": "iFixit repair guides (Deutsch)"
+          },
+          {
+            "series": "wikibooks_de_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Deutsch)"
+          },
+          {
+            "series": "phet_de_all",
+            "title": "PhET science simulations (Deutsch)"
+          }
+        ],
+        "fr": [
+          {
+            "series": "wikipedia_fr_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Français)",
+            "covered_by": [
+              "wikipedia_fr_all"
+            ]
+          },
+          {
+            "series": "ifixit_fr_all",
+            "title": "iFixit repair guides (Français)"
+          },
+          {
+            "series": "wikibooks_fr_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Français)"
+          },
+          {
+            "series": "phet_fr_all",
+            "title": "PhET science simulations (Français)"
+          }
+        ],
+        "es": [
+          {
+            "series": "wikipedia_es_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Español)",
+            "covered_by": [
+              "wikipedia_es_all"
+            ]
+          },
+          {
+            "series": "ifixit_es_all",
+            "title": "iFixit repair guides (Español)"
+          },
+          {
+            "series": "wikibooks_es_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Español)"
+          },
+          {
+            "series": "phet_es_all",
+            "title": "PhET science simulations (Español)"
+          }
+        ],
+        "it": [
+          {
+            "series": "wikipedia_it_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Italiano)",
+            "covered_by": [
+              "wikipedia_it_all"
+            ]
+          },
+          {
+            "series": "ifixit_it_all",
+            "title": "iFixit repair guides (Italiano)"
+          },
+          {
+            "series": "wikibooks_it_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Italiano)"
+          },
+          {
+            "series": "phet_it_all",
+            "title": "PhET science simulations (Italiano)"
+          }
+        ],
+        "pt": [
+          {
+            "series": "wikipedia_pt_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Português)",
+            "covered_by": [
+              "wikipedia_pt_all"
+            ]
+          },
+          {
+            "series": "ifixit_pt_all",
+            "title": "iFixit repair guides (Português)"
+          },
+          {
+            "series": "wikibooks_pt_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Português)"
+          },
+          {
+            "series": "phet_pt_all",
+            "title": "PhET science simulations (Português)"
+          }
+        ],
+        "nl": [
+          {
+            "series": "wikipedia_nl_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Nederlands)",
+            "covered_by": [
+              "wikipedia_nl_all"
+            ]
+          },
+          {
+            "series": "ifixit_nl_all",
+            "title": "iFixit repair guides (Nederlands)"
+          },
+          {
+            "series": "wikibooks_nl_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Nederlands)"
+          },
+          {
+            "series": "phet_nl_all",
+            "title": "PhET science simulations (Nederlands)"
+          }
+        ],
+        "pl": [
+          {
+            "series": "wikipedia_pl_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Polski)",
+            "covered_by": [
+              "wikipedia_pl_all"
+            ]
+          },
+          {
+            "series": "wikibooks_pl_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Polski)"
+          },
+          {
+            "series": "phet_pl_all",
+            "title": "PhET science simulations (Polski)"
+          }
+        ],
+        "sv": [
+          {
+            "series": "wikipedia_sv_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Svenska)",
+            "covered_by": [
+              "wikipedia_sv_all"
+            ]
+          },
+          {
+            "series": "wikibooks_sv_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Svenska)"
+          },
+          {
+            "series": "phet_sv_all",
+            "title": "PhET science simulations (Svenska)"
+          }
+        ],
+        "ru": [
+          {
+            "series": "wikipedia_ru_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Русский)",
+            "covered_by": [
+              "wikipedia_ru_all"
+            ]
+          },
+          {
+            "series": "ifixit_ru_all",
+            "title": "iFixit repair guides (Русский)"
+          },
+          {
+            "series": "wikibooks_ru_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Русский)"
+          },
+          {
+            "series": "phet_ru_all",
+            "title": "PhET science simulations (Русский)"
+          }
+        ],
+        "cs": [
+          {
+            "series": "wikipedia_cs_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Čeština)",
+            "covered_by": [
+              "wikipedia_cs_all"
+            ]
+          },
+          {
+            "series": "wikibooks_cs_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Čeština)"
+          },
+          {
+            "series": "phet_cs_all",
+            "title": "PhET science simulations (Čeština)"
+          }
+        ],
+        "ro": [
+          {
+            "series": "wikipedia_ro_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Română)",
+            "covered_by": [
+              "wikipedia_ro_all"
+            ]
+          },
+          {
+            "series": "wikibooks_ro_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Română)"
+          },
+          {
+            "series": "phet_ro_all",
+            "title": "PhET science simulations (Română)"
+          }
+        ],
+        "el": [
+          {
+            "series": "wikipedia_el_top",
+            "flavour": "nopic",
+            "title": "Best of Wikipedia, full articles (Ελληνικά)",
+            "covered_by": [
+              "wikipedia_el_all"
+            ]
+          },
+          {
+            "series": "wikibooks_el_all",
+            "flavour": "nopic",
+            "title": "Open textbooks, Wikibooks (Ελληνικά)"
+          },
+          {
+            "series": "phet_el_all",
+            "title": "PhET science simulations (Ελληνικά)"
+          }
         ]
       }
     },
@@ -61,13 +616,302 @@
       "id": "comprehensive",
       "title": "Starter: comprehensive (very large)",
       "summary": "Adds all of English Wikipedia without pictures, electronics Q&A and Gutenberg agriculture and medicine books. Includes the extended pack. Tens of GB.",
-      "includes": ["extended"],
+      "includes": [
+        "extended"
+      ],
       "items": [
-        {"series": "wikipedia_en_all", "flavour": "nopic", "title": "All of English Wikipedia, no pictures"},
-        {"series": "electronics.stackexchange.com_en_all", "title": "Electronics Q&A"},
-        {"series": "gutenberg_en_lcc-s", "title": "Project Gutenberg: agriculture books", "covered_by": ["gutenberg_en_all"]},
-        {"series": "gutenberg_en_lcc-r", "title": "Project Gutenberg: medicine books", "covered_by": ["gutenberg_en_all"]}
-      ]
+        {
+          "series": "wikipedia_en_all",
+          "flavour": "nopic",
+          "title": "All of English Wikipedia, no pictures"
+        },
+        {
+          "series": "electronics.stackexchange.com_en_all",
+          "title": "Electronics Q&A"
+        },
+        {
+          "series": "gutenberg_en_lcc-s",
+          "title": "Project Gutenberg: agriculture books",
+          "covered_by": [
+            "gutenberg_en_all"
+          ]
+        },
+        {
+          "series": "gutenberg_en_lcc-r",
+          "title": "Project Gutenberg: medicine books",
+          "covered_by": [
+            "gutenberg_en_all"
+          ]
+        }
+      ],
+      "localized": {
+        "de": [
+          {
+            "series": "wikipedia_de_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Deutsch)"
+          },
+          {
+            "series": "wikivoyage_de_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Deutsch)"
+          },
+          {
+            "series": "wiktionary_de_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Deutsch)"
+          }
+        ],
+        "fr": [
+          {
+            "series": "wikipedia_fr_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Français)"
+          },
+          {
+            "series": "wikivoyage_fr_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Français)"
+          },
+          {
+            "series": "wiktionary_fr_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Français)"
+          }
+        ],
+        "es": [
+          {
+            "series": "wikipedia_es_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Español)"
+          },
+          {
+            "series": "wikivoyage_es_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Español)"
+          },
+          {
+            "series": "wiktionary_es_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Español)"
+          }
+        ],
+        "it": [
+          {
+            "series": "wikipedia_it_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Italiano)"
+          },
+          {
+            "series": "wikivoyage_it_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Italiano)"
+          },
+          {
+            "series": "wiktionary_it_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Italiano)"
+          }
+        ],
+        "pt": [
+          {
+            "series": "wikipedia_pt_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Português)"
+          },
+          {
+            "series": "wikivoyage_pt_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Português)"
+          },
+          {
+            "series": "wiktionary_pt_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Português)"
+          }
+        ],
+        "nl": [
+          {
+            "series": "wikipedia_nl_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Nederlands)"
+          },
+          {
+            "series": "wikivoyage_nl_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Nederlands)"
+          },
+          {
+            "series": "wiktionary_nl_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Nederlands)"
+          }
+        ],
+        "pl": [
+          {
+            "series": "wikipedia_pl_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Polski)"
+          },
+          {
+            "series": "wikivoyage_pl_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Polski)"
+          },
+          {
+            "series": "wiktionary_pl_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Polski)"
+          }
+        ],
+        "sv": [
+          {
+            "series": "wikipedia_sv_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Svenska)"
+          },
+          {
+            "series": "wikivoyage_sv_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Svenska)"
+          },
+          {
+            "series": "wiktionary_sv_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Svenska)"
+          }
+        ],
+        "ru": [
+          {
+            "series": "wikipedia_ru_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Русский)"
+          },
+          {
+            "series": "wikivoyage_ru_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Русский)"
+          },
+          {
+            "series": "wiktionary_ru_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Русский)"
+          }
+        ],
+        "cs": [
+          {
+            "series": "wikipedia_cs_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Čeština)"
+          },
+          {
+            "series": "wiktionary_cs_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Čeština)"
+          }
+        ],
+        "ro": [
+          {
+            "series": "wikipedia_ro_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Română)"
+          },
+          {
+            "series": "wikivoyage_ro_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Română)"
+          },
+          {
+            "series": "wiktionary_ro_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Română)"
+          }
+        ],
+        "el": [
+          {
+            "series": "wikipedia_el_all",
+            "flavour": "nopic",
+            "title": "All of Wikipedia, no pictures (Ελληνικά)"
+          },
+          {
+            "series": "wikivoyage_el_all",
+            "flavour": "nopic",
+            "title": "Travel guides, Wikivoyage (Ελληνικά)"
+          },
+          {
+            "series": "wiktionary_el_all",
+            "flavour": "nopic",
+            "title": "Dictionary, Wiktionary (Ελληνικά)"
+          }
+        ]
+      }
+    }
+  ],
+  "languages": [
+    {
+      "id": "en",
+      "title": "English",
+      "code": "eng"
+    },
+    {
+      "id": "de",
+      "title": "Deutsch",
+      "code": "deu"
+    },
+    {
+      "id": "fr",
+      "title": "Français",
+      "code": "fra"
+    },
+    {
+      "id": "es",
+      "title": "Español",
+      "code": "spa"
+    },
+    {
+      "id": "it",
+      "title": "Italiano",
+      "code": "ita"
+    },
+    {
+      "id": "pt",
+      "title": "Português",
+      "code": "por"
+    },
+    {
+      "id": "nl",
+      "title": "Nederlands",
+      "code": "nld"
+    },
+    {
+      "id": "pl",
+      "title": "Polski",
+      "code": "pol"
+    },
+    {
+      "id": "sv",
+      "title": "Svenska",
+      "code": "swe"
+    },
+    {
+      "id": "ru",
+      "title": "Русский",
+      "code": "rus"
+    },
+    {
+      "id": "cs",
+      "title": "Čeština",
+      "code": "ces"
+    },
+    {
+      "id": "ro",
+      "title": "Română",
+      "code": "ron"
+    },
+    {
+      "id": "el",
+      "title": "Ελληνικά",
+      "code": "ell"
     }
   ]
 }

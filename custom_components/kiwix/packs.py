@@ -35,6 +35,13 @@ DOWNLOAD, DOWNLOADING, UPGRADE, INSTALLED, COVERED, SUPERSEDED, NOT_FOUND = (
 )
 
 
+def with_pictures_title(title: str) -> str:
+    """A pack's title says "no pictures" or "the start of each article"; with the picture edition it no longer does."""
+    title = re.sub(r",? no pictures$", "", title)
+    title = re.sub(r"the start of each (medical )?article", lambda m: f"full {m[1] or ''}articles", title)
+    return f"{title}, with pictures"
+
+
 def parse_stem(stem: str) -> tuple[str, str, str]:
     """(series, flavour, date) from a file name without .zim; the whole stem is the series if unparsable."""
     match = _FILE.match(stem)
@@ -64,6 +71,10 @@ class Wanted:
     title: str
     packs: tuple[str, ...]
     covered_by: tuple[str, ...] = ()
+    # With pictures requested the edition above was swapped for the picture edition; if the catalog has
+    # no such edition, this is the one to use instead (so the book is never silently dropped).
+    fallback: str = ""
+    plain_title: str = ""  # the title to show if that fallback is used
 
 
 @dataclass(frozen=True)
@@ -130,10 +141,39 @@ def region_for_country(country: str | None, definitions: dict[str, Any]) -> str:
     return "other"
 
 
-def expand(pack_ids: list[str], definitions: dict[str, Any], region: str = "other") -> list[Wanted]:
+def language_ids(definitions: dict[str, Any]) -> list[str]:
+    return [lang["id"] for lang in definitions.get("languages", [])]
+
+
+def language_for(home_language: str | None, definitions: dict[str, Any]) -> str:
+    """The pack language for Home Assistant's language ("de", "pt-BR"...), English if there is none."""
+    base = (home_language or "en").split("-")[0].lower()
+    return base if base in language_ids(definitions) else "en"
+
+
+def _items_for(pack: dict[str, Any], language: str, region: str, also_english: bool) -> list[dict[str, Any]]:
+    """English books carry the region's extras; other languages have their own list of what exists."""
+    items: list[dict[str, Any]] = []
+    if language == "en" or also_english:
+        items += [*pack["items"], *pack.get("regional", {}).get(region, [])]
+    if language != "en":
+        items += pack.get("localized", {}).get(language, [])
+    return items
+
+
+def expand(
+    pack_ids: list[str],
+    definitions: dict[str, Any],
+    region: str = "other",
+    language: str = "en",
+    pictures: bool = False,
+    also_english: bool = False,
+) -> list[Wanted]:
     """The books of the chosen packs, including packs they include, merged by series and edition.
 
-    Items under a pack's "regional" key are added only for the chosen region.
+    `language` picks that language's books; `also_english` adds the English ones (the practical
+    survival libraries exist only in English), and `region` adds country guides to those.
+    `pictures` swaps the mini and no-pictures editions for the picture edition.
     """
     by_id = {p["id"]: p for p in definitions["packs"]}
     merged: dict[tuple[str, str], Wanted] = {}
@@ -145,15 +185,22 @@ def expand(pack_ids: list[str], definitions: dict[str, Any], region: str = "othe
         seen.add(pack_id)
         for included in by_id[pack_id].get("includes", []):
             visit(included)
-        for item in [*by_id[pack_id]["items"], *by_id[pack_id].get("regional", {}).get(region, [])]:
-            key = (item["series"], item.get("flavour", ""))
+        for item in _items_for(by_id[pack_id], language, region, also_english):
+            flavour, fallback, title, plain = item.get("flavour", ""), "", item["title"], ""
+            if pictures and flavour in ("mini", "nopic"):
+                flavour, fallback, title, plain = "maxi", flavour, with_pictures_title(title), title
+            key = (item["series"], flavour)
             old = merged.get(key)
+            if old and old.fallback and FLAVOUR_RANK.get(old.fallback, 0) > FLAVOUR_RANK.get(fallback, 0):
+                fallback = old.fallback  # two entries became one: fall back to the bigger of the two
             merged[key] = Wanted(
                 series=item["series"],
-                flavour=item.get("flavour", ""),
-                title=item["title"],
+                flavour=flavour,
+                title=title,
                 packs=(*(old.packs if old else ()), pack_id),
                 covered_by=tuple(item.get("covered_by", ())),
+                fallback=fallback,
+                plain_title=plain or (old.plain_title if old else ""),
             )
 
     for pack_id in pack_ids:

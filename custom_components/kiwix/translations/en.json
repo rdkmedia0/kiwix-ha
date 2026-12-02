@@ -40,8 +40,9 @@
       "name": "Search catalog",
       "description": "Search the online Kiwix catalog and return download links.",
       "fields": {
-        "query": { "name": "Query", "description": "Words to search for, for example wikipedia." },
-        "language": { "name": "Language", "description": "Three-letter language code, for example eng." },
+        "query": { "name": "Query", "description": "Words to search for, for example wikipedia. Optional when a language or category is given." },
+        "language": { "name": "Language", "description": "Three-letter language code, for example deu." },
+        "category": { "name": "Category", "description": "For example wikipedia, wikibooks, ifixit or gutenberg." },
         "count": { "name": "Count", "description": "Maximum number of results." }
       }
     },
@@ -65,7 +66,10 @@
       "description": "Download the books of one or more starter packs, one at a time. Books already in the library, or contained in a bigger edition you have, are skipped. These are suggestions by the project maintainer, not reviewed or endorsed by Kiwix or any medical or emergency organisation.",
       "fields": {
         "packs": { "name": "Packs", "description": "core, extended and/or comprehensive." },
-        "region": { "name": "Region", "description": "us, uk or other. Defaults to your Home Assistant country." }
+        "region": { "name": "Region", "description": "us, uk or other, for the English books. Defaults to your Home Assistant country." },
+        "language": { "name": "Language", "description": "The language of the books: en, de, fr, es, it, pt, nl, pl, sv, ru, cs, ro or el. Defaults to your Home Assistant language." },
+        "pictures": { "name": "Pictures", "description": "Use the edition with pictures where there is one. Much larger." },
+        "also_english": { "name": "Also English", "description": "For another language, also add the English books (the practical survival libraries exist only in English)." }
       }
     },
     "update_book": {

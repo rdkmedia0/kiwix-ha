@@ -6,6 +6,7 @@ import logging
 import os
 import posixpath
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .backend import KiwixBackend
-from .catalog import async_search_catalog
+from .catalog import async_catalog_filters, async_search_catalog
 from .const import DOMAIN, EVENT_DOWNLOAD_FINISHED, EVENT_DOWNLOAD_PROGRESS, MAX_ALTERNATIVES
 from .downloader import DownloadError, async_download, filename_from_url
 from .text import clean_query, html_to_text, opening_sentences, speakable, speakable_title
@@ -71,9 +72,17 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
     return {"found": False, "summary": "", "spoken": "", "alternatives": [h.title for h in hits]}
 
 
-async def search_catalog(hass: HomeAssistant, query: str, language: str | None, count: int) -> list[dict[str, Any]]:
+async def search_catalog(
+    hass: HomeAssistant,
+    query: str = "",
+    language: str | None = None,
+    count: int = 20,
+    category: str | None = None,
+    start: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    """One page of catalog results and how many books match in all."""
     try:
-        entries = await async_search_catalog(async_get_clientsession(hass), query, language, count)
+        entries, total = await async_search_catalog(async_get_clientsession(hass), query, language, count, category, start)
     except Exception as err:  # noqa: BLE001 - network, HTTP and parse errors all mean "catalog unavailable"
         raise HomeAssistantError(f"Could not reach the Kiwix catalog: {err}") from err
     return [
@@ -85,9 +94,31 @@ async def search_catalog(hass: HomeAssistant, query: str, language: str | None, 
             "updated": e.updated[:10],
             "url": e.url,
             "file": e.url.rsplit("/", 1)[-1],
+            "language": e.language,
+            "flavour": e.flavour,
+            "category": e.category,
+            "pictures": e.pictures,
+            "articles": e.articles,
         }
         for e in entries
-    ]
+    ], total
+
+
+_FILTER_CACHE = f"{DOMAIN}_catalog_filters"
+_FILTER_SECONDS = 3600
+
+
+async def catalog_filters(hass: HomeAssistant) -> dict[str, Any]:
+    """Languages and categories for the filter menus; the catalog's lists change rarely, so keep them an hour."""
+    cached = hass.data.get(_FILTER_CACHE)
+    if cached and time.monotonic() - cached[0] < _FILTER_SECONDS:
+        return cached[1]
+    try:
+        filters = await async_catalog_filters(async_get_clientsession(hass))
+    except Exception as err:  # noqa: BLE001
+        raise HomeAssistantError(f"Could not reach the Kiwix catalog: {err}") from err
+    hass.data[_FILTER_CACHE] = (time.monotonic(), filters)
+    return filters
 
 
 def start_download(hass: HomeAssistant, url: str, folder: str | None) -> dict[str, Any]:

@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,8 @@ from .downloader import FREE_SPACE_MARGIN, DownloadError, filename_from_url
 from .library import Book
 from .manager import KiwixConfigEntry, _disk_free, _run_download, get_entry
 from .packs import (
-    Installed, Row, async_load_packs, expand, offer_for, parse_stem, plan, region_for_country, satisfies, summarise,
+    Installed, Row, Wanted, async_load_packs, expand, language_for, language_ids, offer_for, parse_stem, plan,
+    region_for_country, satisfies, summarise,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,12 +67,22 @@ async def _entries(hass: HomeAssistant, series: str) -> list[Any]:
 
 
 async def build_plan(
-    hass: HomeAssistant, pack_ids: list[str], region: str | None, include: list[str] | None = None
-) -> tuple[str, list[Row], dict[str, Any]]:
-    """The status of every book in the chosen packs, and the totals. Raises if the catalog is unreachable."""
+    hass: HomeAssistant,
+    pack_ids: list[str],
+    region: str | None = None,
+    include: list[str] | None = None,
+    language: str | None = None,
+    pictures: bool = False,
+    also_english: bool = False,
+) -> tuple[dict[str, Any], list[Row], dict[str, Any]]:
+    """The status of every book in the chosen packs, and the totals. Raises if the catalog is unreachable.
+
+    Returns the options as resolved (language and region default from Home Assistant), the rows, the totals.
+    """
     definitions = await async_load_packs(hass)
     region = region or region_for_country(hass.config.country, definitions)
-    wanted = expand(pack_ids, definitions, region)
+    language = language if language in language_ids(definitions) else language_for(hass.config.language, definitions)
+    wanted = expand(pack_ids, definitions, region, language, pictures, also_english)
     data = get_entry(hass).runtime_data
     installed = installed_identities(await data.backend.async_list_books())
 
@@ -84,14 +96,27 @@ async def build_plan(
         fetched = dict(await asyncio.gather(*(fetch(s) for s in sorted({w.series for w in wanted}))))
     except (ClientError, TimeoutError, ValueError) as err:
         raise HomeAssistantError(f"Could not reach the Kiwix catalog: {err}") from err
-    offers = {(w.series, w.flavour): offer_for(fetched[w.series], w.series, w.flavour) for w in wanted}
+    # With pictures asked for, a book swapped to its picture edition that the catalog does not have falls back to
+    # the edition it started as, rather than disappearing from the plan.
+    resolved: dict[tuple[str, str], Wanted] = {}
+    offers: dict[tuple[str, str], Any] = {}
+    for w in wanted:
+        offer = offer_for(fetched[w.series], w.series, w.flavour)
+        if offer is None and w.fallback:
+            w = replace(w, flavour=w.fallback, fallback="", title=w.plain_title or w.title)
+            offer = offer_for(fetched[w.series], w.series, w.flavour)
+        key = (w.series, w.flavour)
+        if key in resolved:  # two entries ended up as the same book
+            w = replace(resolved[key], packs=(*resolved[key].packs, *w.packs))
+        resolved[key], offers[key] = w, offer
 
-    rows = plan(wanted, installed, offers, set(data.downloads), set(include or []))
+    rows = plan(list(resolved.values()), installed, offers, set(data.downloads), set(include or []))
     summary = summarise(rows)
     free = await hass.async_add_executor_job(_disk_free, data.sources[0])
     summary["free_bytes"] = free
     summary["fits"] = summary["to_download"] == 0 or free is None or summary["bytes"] + FREE_SPACE_MARGIN <= free
-    return region, rows, summary
+    options = {"region": region, "language": language, "pictures": pictures, "also_english": also_english}
+    return options, rows, summary
 
 
 def _store(hass: HomeAssistant) -> Store:
@@ -104,13 +129,19 @@ def _fire(hass: HomeAssistant, data) -> None:
 
 
 async def start_pack(
-    hass: HomeAssistant, pack_ids: list[str], region: str | None, include: list[str] | None = None
+    hass: HomeAssistant,
+    pack_ids: list[str],
+    region: str | None = None,
+    include: list[str] | None = None,
+    language: str | None = None,
+    pictures: bool = False,
+    also_english: bool = False,
 ) -> dict[str, Any]:
     entry = get_entry(hass)
     data = entry.runtime_data
     if data.pack:
         raise ServiceValidationError("A pack download is already running")
-    region, rows, summary = await build_plan(hass, pack_ids, region, include)
+    options, rows, summary = await build_plan(hass, pack_ids, region, include, language, pictures, also_english)
     chosen = [r for r in rows if r.selected and r.offer]
     if not chosen:
         await _store(hass).async_remove()
@@ -120,10 +151,10 @@ async def start_pack(
             f"Not enough free space: this needs about {summary['bytes'] / 1e9:.1f} GB plus a safety margin, "
             f"and {(summary['free_bytes'] or 0) / 1e9:.1f} GB is free in {data.sources[0]}."
         )
-    await _store(hass).async_save({"packs": pack_ids, "region": region, "include": list(include or [])})
+    await _store(hass).async_save({"packs": pack_ids, "include": list(include or []), **options})
     data.pack = {"packs": pack_ids, "total": len(chosen), "index": 0, "done": 0, "failed": [], "current": "", "title": ""}
     data.pack_task = entry.async_create_background_task(hass, _run_pack(hass, entry, chosen), "kiwix pack download")
-    return {"started": True, "books": len(chosen), "bytes": summary["bytes"], "region": region}
+    return {"started": True, "books": len(chosen), "bytes": summary["bytes"], **options}
 
 
 async def _run_pack(hass: HomeAssistant, entry: KiwixConfigEntry, chosen: list[Row]) -> None:
@@ -186,7 +217,10 @@ async def resume_pack(hass: HomeAssistant, entry: KiwixConfigEntry) -> None:
         return
     await asyncio.sleep(RESUME_DELAY)
     try:
-        result = await start_pack(hass, saved["packs"], saved.get("region"), saved.get("include"))
+        result = await start_pack(
+            hass, saved["packs"], saved.get("region"), saved.get("include"),
+            saved.get("language"), saved.get("pictures", False), saved.get("also_english", False),
+        )
         _LOGGER.info("Resuming the interrupted pack download: %s", result)
     except (HomeAssistantError, ServiceValidationError) as err:
         _LOGGER.warning("Could not resume the interrupted pack download (%s). Start it again from the panel.", err)

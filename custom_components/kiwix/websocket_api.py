@@ -26,7 +26,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     for command in (
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
-        ws_voice, ws_voice_install,
+        ws_voice, ws_voice_install, ws_catalog_filters,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -56,21 +56,43 @@ def ws_library(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "kiwix/catalog",
-        vol.Required("query"): vol.All(str, vol.Length(min=1, max=100)),
-        vol.Optional("language"): vol.All(str, vol.Length(max=10)),
-        vol.Optional("count", default=20): vol.All(int, vol.Range(min=1, max=50)),
+        vol.Optional("query", default=""): vol.All(str, vol.Length(max=100)),
+        vol.Optional("language"): vol.All(str, vol.Length(max=10)),  # three-letter code
+        vol.Optional("category"): vol.All(str, vol.Length(max=30)),
+        vol.Optional("count", default=30): vol.All(int, vol.Range(min=1, max=100)),
+        vol.Optional("start", default=0): vol.All(int, vol.Range(min=0, max=100_000)),
     }
 )
 @callback
 def ws_catalog(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Search the online Kiwix catalog."""
+    """Browse or search the online Kiwix catalog. Words, language and category are each optional."""
 
     async def run() -> dict[str, Any]:
-        results = await manager.search_catalog(hass, msg["query"], msg.get("language") or None, msg["count"])
-        installed = {b["file"] for b in (await manager.snapshot(hass))["books"]}
+        results, total = await manager.search_catalog(
+            hass, msg["query"], msg.get("language") or None, msg["count"], msg.get("category") or None, msg["start"]
+        )
+        books = (await manager.snapshot(hass))["books"]
+        installed = {b["file"] for b in books}
+        have = pack_manager.installed_identities(await manager.get_entry(hass).runtime_data.backend.async_list_books())
         for item in results:
             item["installed"] = item["file"] in installed
-        return {"results": results}
+            series, flavour, _date = packs.parse_stem(item["file"].removesuffix(".zim"))
+            # the same book already held under another date, or in a bigger edition: say so instead of offering it blindly
+            same = next((i for i in have if i.series == series and packs.satisfies(i.flavour, flavour)), None)
+            item["have"] = None if item["installed"] or not same else {"title": same.title, "file": same.file, "edition": same.flavour, "date": same.date[:7]}
+        return {"results": results, "total": total, "start": msg["start"]}
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/catalog_filters"})
+@callback
+def ws_catalog_filters(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Every language and category the catalog knows, for the filter menus (cached for an hour)."""
+
+    async def run() -> dict[str, Any]:
+        return await manager.catalog_filters(hass)
 
     _run(hass, connection, msg, run())
 
@@ -134,6 +156,8 @@ def ws_packs(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
             "disclaimer": definitions["disclaimer"],
             "regions": [{"id": r["id"], "title": r["title"]} for r in definitions["regions"]],
             "default_region": packs.region_for_country(hass.config.country, definitions),
+            "languages": [{"id": lang["id"], "title": lang["title"], "code": lang["code"]} for lang in definitions["languages"]],
+            "default_language": packs.language_for(hass.config.language, definitions),
             "packs": [
                 {"id": p["id"], "title": p["title"], "summary": p["summary"], "includes": p["includes"]}
                 for p in definitions["packs"]
@@ -146,6 +170,9 @@ def ws_packs(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
 _PACK_FIELDS = {
     vol.Required("packs"): vol.All([str], vol.Length(min=1, max=10)),
     vol.Optional("region"): vol.All(str, vol.Length(max=20)),
+    vol.Optional("language"): vol.All(str, vol.Length(max=10)),
+    vol.Optional("pictures", default=False): bool,
+    vol.Optional("also_english", default=False): bool,
     vol.Optional("include", default=[]): vol.All([str], vol.Length(max=200)),
 }
 
@@ -157,8 +184,10 @@ def ws_pack_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     """What would be downloaded for these packs, and which books are already covered."""
 
     async def run() -> dict[str, Any]:
-        region, rows, summary = await pack_manager.build_plan(hass, msg["packs"], msg.get("region"), msg["include"])
-        return {"region": region, "rows": [r.as_dict() for r in rows], "summary": summary}
+        options, rows, summary = await pack_manager.build_plan(
+            hass, msg["packs"], msg.get("region"), msg["include"], msg.get("language"), msg["pictures"], msg["also_english"]
+        )
+        return {**options, "rows": [r.as_dict() for r in rows], "summary": summary}
 
     _run(hass, connection, msg, run())
 
@@ -168,7 +197,12 @@ def ws_pack_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 @callback
 def ws_pack_start(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Download the books of these packs that are not already covered, one at a time."""
-    _run(hass, connection, msg, pack_manager.start_pack(hass, msg["packs"], msg.get("region"), msg["include"]))
+    _run(
+        hass, connection, msg,
+        pack_manager.start_pack(
+            hass, msg["packs"], msg.get("region"), msg["include"], msg.get("language"), msg["pictures"], msg["also_english"]
+        ),
+    )
 
 
 @websocket_api.require_admin
