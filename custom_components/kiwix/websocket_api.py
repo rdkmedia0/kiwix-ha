@@ -9,7 +9,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import manager, pack_manager, packs, updates
+from . import manager, pack_manager, packs, updates, voice
 from .const import READER_TOKEN_TTL
 from .content_view import KiwixContentView, mint_token
 from .text import clean_query, html_to_text
@@ -26,6 +26,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     for command in (
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
+        ws_voice, ws_voice_install,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -168,6 +169,24 @@ def ws_pack_plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 def ws_pack_start(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Download the books of these packs that are not already covered, one at a time."""
     _run(hass, connection, msg, pack_manager.start_pack(hass, msg["packs"], msg.get("region"), msg["include"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/voice"})
+@callback
+def ws_voice(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The voice blueprint languages, which are installed, and the home's own language."""
+    _run(hass, connection, msg, voice.async_status(hass))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "kiwix/voice_install", vol.Required("languages"): vol.All([str], vol.Length(min=1, max=20))}
+)
+@callback
+def ws_voice_install(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Copy the chosen blueprints into Home Assistant's blueprint folder."""
+    _run(hass, connection, msg, voice.async_install(hass, msg["languages"]))
 
 
 @websocket_api.require_admin

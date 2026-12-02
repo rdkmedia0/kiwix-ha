@@ -1,0 +1,59 @@
+blueprint:
+  name: Kiwix - look something up (English)
+  description: >-
+    Say "look up Mercury" and hear the opening of the best matching article from your offline Kiwix
+    library. It needs no internet and no AI model. It finds topics, not answers: "aspirin" works,
+    "how do I treat a burn" does not. The answer is read from your own books, so it is only as good
+    as the books you installed.
+  domain: automation
+  author: Kiwix for Home Assistant (unofficial community project)
+  input:
+    phrases:
+      name: What you say
+      description: >-
+        One phrase per line. {query} is the topic. Keep phrases specific: Home Assistant gives
+        sentence triggers priority over its built-in commands, so a broad phrase such as
+        "what is {query}" would also catch "what is the temperature in the kitchen".
+      default:
+        - "look up {query}"
+        - "search [the|my] [offline] (library|encyclopedia) for {query}"
+        - "tell me about {query}"
+        - "ask [the] (library|encyclopedia|kiwix) about {query}"
+      selector:
+        text:
+          multiple: true
+    summary_length:
+      name: Sentences to read
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 6
+          mode: box
+    book:
+      name: Only search this book
+      description: Leave empty to search all your books. Otherwise the book's id, which is its file name without .zim.
+      default: ""
+      selector:
+        text:
+mode: parallel
+max: 5
+triggers:
+  - trigger: conversation
+    command: !input phrases
+actions:
+  - action: kiwix.lookup
+    data:
+      query: "{{ trigger.slots.query }}"
+      sentences: !input summary_length
+      book: !input book
+    response_variable: result
+  - set_conversation_response: >-
+      {%- if result.found -%}
+        {%- if result.title | lower not in result.spoken | lower %}{{ result.spoken_title | default(result.title) }}. {% endif -%}
+        {{ result.spoken }}
+      {%- elif result.alternatives -%}
+        I couldn't find anything about {{ trigger.slots.query }}. Did you mean {{ result.alternatives[:2] | join(' or ') }}?
+      {%- else -%}
+        I couldn't find anything about {{ trigger.slots.query }} in your offline library.
+      {%- endif -%}

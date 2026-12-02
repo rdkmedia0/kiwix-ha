@@ -19,6 +19,7 @@ SERVICE_DOWNLOAD = "download"
 SERVICE_DELETE = "delete"
 SERVICE_DOWNLOAD_PACK = "download_pack"
 SERVICE_UPDATE_BOOK = "update_book"
+SERVICE_INSTALL_BLUEPRINTS = "install_blueprints"
 
 READER_TOKEN_TTL = 12 * 3600  # seconds a reader link stays valid
 

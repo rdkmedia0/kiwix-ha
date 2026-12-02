@@ -316,6 +316,7 @@ class KiwixPanel extends HTMLElement {
         .subscribeEvents((e) => this._onEvent(e), evt)
         .then((u) => (this._started ? this._unsubs.push(u) : u()));
     }
+    this._loadVoice();
     await this._loadLibrary();
   }
 
@@ -553,6 +554,60 @@ class KiwixPanel extends HTMLElement {
       ...Object.entries(lib.downloads).filter(([f]) => !updatingFiles.has(f)).map(([f, p]) => row(f, f, p)),
     ];
     el.innerHTML = rows.length ? `<div class="card"><h2>In progress</h2>${rows.join("")}</div>` : "";
+  }
+
+  /* ---------- Library: asking by voice ---------- */
+  async _loadVoice() {
+    try {
+      this._voice = await this._ws({ type: "kiwix/voice" });
+      this._voiceLang = this._voiceLang || this._voice.default;
+    } catch { this._voice = null; }
+    if (this._tab === "library" && !this._reader) this._renderVoice();
+  }
+
+  /** The automation made from a language's blueprint, if there is one (it has the id kiwix_lookup_<language>). */
+  _voiceAutomation(lang) {
+    return Object.values(this._hass.states).find((s) => s.entity_id.startsWith("automation.") && s.attributes.id === `kiwix_lookup_${lang}`);
+  }
+
+  _renderVoice() {
+    const el = this._view()?.querySelector("#voice");
+    const v = this._voice;
+    if (!el || !v) { if (el) el.innerHTML = ""; return; }
+    const lang = v.languages.find((l) => l.id === this._voiceLang) || v.languages[0];
+    const existing = this._voiceAutomation(lang.id);
+    el.innerHTML = `<div class="card"><h2>Ask by voice</h2>
+      <div class="sub" style="margin-bottom:12px">Say “<b>${esc(lang.example)}</b>” to your Home Assistant voice assistant and hear the opening of the best
+        matching article from your library. It works offline and needs no AI model. It finds topics, not answers, and your books need to be in the language you speak.</div>
+      <div class="packhead"><label for="vlang">Language</label>
+        <select id="vlang">${v.languages.map((l) => `<option value="${esc(l.id)}" ${l.id === lang.id ? "selected" : ""}>${esc(l.title)}${this._voiceAutomation(l.id) ? " ✓" : ""}</option>`).join("")}</select>
+        ${existing ? `<span class="badge ok">${icon("check", 14)}Added</span> <a href="/config/automation/edit/kiwix_lookup_${esc(lang.id)}">Change the phrases</a>`
+                   : `<button class="btn" id="vadd">Add voice command</button>`}</div>
+      ${lang.id !== "en" ? `<div class="notice">${icon("info", 18)}<span>The phrases and replies in this language were written without review by native speakers. You can edit them in the automation.</span></div>` : ""}
+    </div>`;
+    el.querySelector("#vlang").addEventListener("change", (e) => { this._voiceLang = e.target.value; this._renderVoice(); });
+    el.querySelector("#vadd")?.addEventListener("click", () => this._addVoice(lang));
+  }
+
+  async _addVoice(lang) {
+    const ok = await this._confirm({
+      title: `Add the ${lang.title} voice command?`,
+      body: `<p>This adds a blueprint and creates one automation, <b>Kiwix: ${esc(lang.title)} look up</b>, so your voice assistant can answer
+             “<b>${esc(lang.example)}</b>”.</p>
+             <p>You can change its phrases or delete it any time under <b>Settings, Automations</b>.</p>`,
+      ok: "Add",
+    });
+    if (!ok) return;
+    try {
+      await this._ws({ type: "kiwix/voice_install", languages: [lang.id] });
+      await this._hass.callApi("POST", `config/automation/config/kiwix_lookup_${lang.id}`, {
+        alias: `Kiwix: ${lang.title} look up`,
+        description: "Answers “look up …” from your offline Kiwix library. Created by the Kiwix panel from a blueprint.",
+        use_blueprint: { path: lang.path, input: {} },
+      });
+      this._toast(`Added. Try saying: “${lang.example}”`);
+    } catch (err) { this._toast(err.body?.message || err.message || "Could not add the voice command", true); }
+    await this._loadVoice();
   }
 
   _renderStorage() {
@@ -870,7 +925,8 @@ class KiwixPanel extends HTMLElement {
             `<button data-mode="${m}" title="${l}" aria-label="${l}" aria-pressed="${this._mode === m}">${icon(m, 20)}</button>`).join("")}</div>
         </div>
         <div id="shelf"></div>
-        <div id="storage"></div>`;
+        <div id="storage"></div>
+        <div id="voice"></div>`;
       this._view().querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
         this._view().querySelectorAll("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
         this._setMode(b.dataset.mode);
@@ -895,6 +951,7 @@ class KiwixPanel extends HTMLElement {
     }
     this._renderActivity();
     this._renderStorage();
+    this._renderVoice();
     this._updateProgress();
     const el = this._view().querySelector("#shelf");
     if (!lib) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }

@@ -148,6 +148,10 @@ class ZimLibrary:
         ids = [book] if book else list(self._archives)
         per_book = [self._search_book(i, query, limit) for i in ids if i in self._archives]
         merged = [hit for tier in zip_longest(*per_book) for hit in tier if hit is not None]
+        # Interleaving alone lets whichever book is first put its best guess on top ("Napoleon hat sign" from a
+        # medical book above "Napoleon"). Rank by how close the title is to what was asked; the sort is stable,
+        # so ties keep the interleaved order.
+        merged.sort(key=lambda hit: _closeness(hit.title, query))
         return merged[:limit]
 
     def _search_book(self, book_id: str, query: str, limit: int) -> list[SearchHit]:
@@ -242,6 +246,18 @@ def _pictures(tags: str) -> bool | None:
         if tag.strip().lower() == "_pictures:yes":
             return True
     return None
+
+
+def _closeness(title: str, query: str) -> int:
+    """0 = the title is the query, 1 = "query (disambiguation)", 2 = starts with it, 3 = contains it, 4 = other."""
+    t, q = title.casefold().replace("_", " "), query.casefold().strip()
+    if t == q:
+        return 0
+    if t.startswith(q + " ("):
+        return 1
+    if t.startswith(q):
+        return 2
+    return 3 if q in t else 4
 
 
 def _articles(counter: str) -> int:

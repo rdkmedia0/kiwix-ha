@@ -75,6 +75,13 @@
         "book": { "name": "Book", "description": "The book's id: its file name without .zim." }
       }
     },
+    "install_blueprints": {
+      "name": "Install voice blueprints",
+      "description": "Copy the Kiwix look-up blueprints for the chosen languages into Home Assistant's blueprint folder. Then create an automation from one under Settings, Automations, Create, Use a blueprint.",
+      "fields": {
+        "languages": { "name": "Languages", "description": "en, de, fr, es, it, pt, nl, pl, sv and/or ru." }
+      }
+    },
     "rescan": {
       "name": "Rescan",
       "description": "Re-read the library folders for new or removed ZIM files."

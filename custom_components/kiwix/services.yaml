@@ -83,3 +83,22 @@ download_pack:
       example: wikipedia_en_medicine_mini_2026-10
       selector:
         text:
+install_blueprints:
+  fields:
+    languages:
+      required: true
+      example: en
+      selector:
+        select:
+          multiple: true
+          options:
+            - en
+            - de
+            - fr
+            - es
+            - it
+            - pt
+            - nl
+            - pl
+            - sv
+            - ru

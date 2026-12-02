@@ -1,0 +1,59 @@
+blueprint:
+  name: Kiwix - Nachschlagen (Deutsch)
+  description: >-
+    Sag zum Beispiel "schlage Merkur nach" und höre den Anfang des passenden Artikels aus deiner
+    Offline-Bibliothek von Kiwix. Es braucht weder Internet noch ein KI-Modell. Es findet Themen,
+    keine Antworten: "Aspirin" funktioniert, "wie behandle ich eine Verbrennung" nicht. Die Antwort
+    stammt aus deinen eigenen Büchern. Die Bücher sollten auf Deutsch sein, damit das Thema gefunden wird.
+  domain: automation
+  author: Kiwix for Home Assistant (unofficial community project)
+  input:
+    phrases:
+      name: Was du sagst
+      description: >-
+        Ein Satz pro Zeile. {query} ist das Thema. Halte die Sätze eindeutig: Home Assistant gibt
+        Satz-Auslösern Vorrang vor eigenen Befehlen, ein sehr allgemeiner Satz wie "was ist {query}"
+        würde auch "was ist die Temperatur in der Küche" abfangen.
+      default:
+        - "(schlage|schlag) {query} nach"
+        - "such[e] [in] [der|meiner] (Bibliothek|Enzyklopädie) nach {query}"
+        - "erzähl mir [etwas] (über|von) {query}"
+        - "frag [die] (Bibliothek|Enzyklopädie|Kiwix) nach {query}"
+      selector:
+        text:
+          multiple: true
+    summary_length:
+      name: Anzahl der Sätze
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 6
+          mode: box
+    book:
+      name: Nur in diesem Buch suchen
+      description: Leer lassen, um alle Bücher zu durchsuchen. Sonst die Kennung des Buchs, also der Dateiname ohne .zim.
+      default: ""
+      selector:
+        text:
+mode: parallel
+max: 5
+triggers:
+  - trigger: conversation
+    command: !input phrases
+actions:
+  - action: kiwix.lookup
+    data:
+      query: "{{ trigger.slots.query }}"
+      sentences: !input summary_length
+      book: !input book
+    response_variable: result
+  - set_conversation_response: >-
+      {%- if result.found -%}
+        {%- if result.title | lower not in result.spoken | lower %}{{ result.spoken_title | default(result.title) }}. {% endif -%}
+        {{ result.spoken }}
+      {%- elif result.alternatives -%}
+        Zu {{ trigger.slots.query }} habe ich nichts gefunden. Meintest du {{ result.alternatives[:2] | join(' oder ') }}?
+      {%- else -%}
+        Zu {{ trigger.slots.query }} habe ich in deiner Offline-Bibliothek nichts gefunden.
+      {%- endif -%}

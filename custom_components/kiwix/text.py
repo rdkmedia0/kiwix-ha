@@ -67,6 +67,31 @@ def html_to_text(html: str) -> str:
     return "\n".join(p for p in paragraphs if p)
 
 
+_BRACKETED = re.compile(r"\s*[\(\[][^()\[\]]*[\)\]]")
+
+
+def speakable(text: str) -> str:
+    """Text a voice can read: brackets and what is inside them are dropped.
+
+    Wikipedia openings carry birth dates, pronunciation guides and footnote marks in brackets
+    ("Napoleon (born Napoleone di Buonaparte; 15 August 1769 - 5 May 1821), later..."), which a
+    voice reads out badly. Repeating handles brackets inside brackets.
+    """
+    for _ in range(4):
+        cleaned = _BRACKETED.sub("", text)
+        if cleaned == text:
+            break
+        text = cleaned
+    text = re.sub(r"\s+([,.;:!?])", r"\1", text)
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+def speakable_title(title: str) -> str:
+    """"Mercury (planet)" is read as "Mercury, planet": the qualifier helps, the brackets sound odd."""
+    match = re.match(r"^(.*?)\s*\(([^()]*)\)\s*$", title)
+    return f"{match.group(1)}, {match.group(2)}" if match and match.group(1) else title
+
+
 def opening_sentences(text: str, count: int = 3, min_paragraph_chars: int = 40) -> str:
     """Return the first `count` sentences of the first real paragraph.
 

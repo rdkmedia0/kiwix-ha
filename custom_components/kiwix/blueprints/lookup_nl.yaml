@@ -1,0 +1,59 @@
+blueprint:
+  name: Kiwix - opzoeken (Nederlands)
+  description: >-
+    Zeg bijvoorbeeld "zoek Mercurius op" en hoor het begin van het best passende artikel uit je offline
+    Kiwix-bibliotheek. Er is geen internet en geen AI-model voor nodig. Het vindt onderwerpen, geen antwoorden:
+    "aspirine" werkt, "hoe behandel ik een brandwond" niet. Het antwoord komt uit je eigen boeken, die in
+    het Nederlands moeten zijn om het onderwerp te vinden.
+  domain: automation
+  author: Kiwix for Home Assistant (unofficial community project)
+  input:
+    phrases:
+      name: Wat je zegt
+      description: >-
+        Eén zin per regel. {query} is het onderwerp. Houd de zinnen specifiek: Home Assistant geeft zinstriggers
+        voorrang boven de eigen commando's, een heel brede zin zoals "wat is {query}" zou ook
+        "wat is de temperatuur in de keuken" opvangen.
+      default:
+        - "zoek {query} op"
+        - "zoek [in] [de|mijn] (bibliotheek|encyclopedie) naar {query}"
+        - "vertel me [iets] over {query}"
+        - "vraag [de] (bibliotheek|encyclopedie|Kiwix) naar {query}"
+      selector:
+        text:
+          multiple: true
+    summary_length:
+      name: Aantal zinnen
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 6
+          mode: box
+    book:
+      name: Alleen in dit boek zoeken
+      description: Laat leeg om in al je boeken te zoeken. Anders de id van het boek, dus de bestandsnaam zonder .zim.
+      default: ""
+      selector:
+        text:
+mode: parallel
+max: 5
+triggers:
+  - trigger: conversation
+    command: !input phrases
+actions:
+  - action: kiwix.lookup
+    data:
+      query: "{{ trigger.slots.query }}"
+      sentences: !input summary_length
+      book: !input book
+    response_variable: result
+  - set_conversation_response: >-
+      {%- if result.found -%}
+        {%- if result.title | lower not in result.spoken | lower %}{{ result.spoken_title | default(result.title) }}. {% endif -%}
+        {{ result.spoken }}
+      {%- elif result.alternatives -%}
+        Ik heb niets gevonden over {{ trigger.slots.query }}. Bedoelde je {{ result.alternatives[:2] | join(' of ') }}?
+      {%- else -%}
+        Ik heb niets gevonden over {{ trigger.slots.query }} in je offline bibliotheek.
+      {%- endif -%}

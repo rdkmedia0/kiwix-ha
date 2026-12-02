@@ -10,7 +10,7 @@ from libzim.writer import Creator, Hint, Item, StringProvider
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "custom_components" / "kiwix"))
 from library import ZimLibrary  # noqa: E402
-from text import clean_query, html_to_text, opening_sentences  # noqa: E402
+from text import clean_query, html_to_text, opening_sentences, speakable, speakable_title  # noqa: E402
 
 
 class _Page(Item):
@@ -136,11 +136,65 @@ def test_title_match_outranks_articles_that_merely_mention_it(tmp_path: Path) ->
     assert len(titles) == len(set(titles))  # no duplicates across title and full-text matches
 
 
+def test_across_books_an_exact_title_beats_whichever_book_comes_first(tmp_path: Path) -> None:
+    """Seen in a real Home Assistant: with a medical book and Wikipedia installed, "look up Napoleon" read
+    out "Napoleon hat sign" (a spine X-ray sign), because the medical book's best guess was ranked first."""
+    _make_zim(tmp_path, "a_medical", {"Napoleon_hat_sign": "<p>The Napoleon hat sign is a radiologic sign of the spine.</p>"})
+    _make_zim(tmp_path, "b_general", {"Napoleon": "<p>Napoleon Bonaparte was a French emperor.</p>"})
+    lib = ZimLibrary([str(tmp_path)])
+    lib.rescan()
+    hits = lib.search("Napoleon", limit=5)
+    assert [(h.book, h.title) for h in hits][:2] == [("b_general", "Napoleon"), ("a_medical", "Napoleon hat sign")]
+
+
+def test_titles_are_ranked_by_how_close_they_are_to_the_request(tmp_path: Path) -> None:
+    _make_zim(
+        tmp_path,
+        "planets",
+        {
+            "Mercury_Seven": "<p>The Mercury Seven were astronauts.</p>",
+            "Amalgam": "<p>An alloy that contains mercury, used for fillings.</p>",
+            "Mercury_(planet)": "<p>Mercury is the smallest planet.</p>",
+            "Mercury": "<p>Mercury may refer to a planet, an element or a god.</p>",
+        },
+    )
+    lib = ZimLibrary([str(tmp_path)])
+    lib.rescan()
+    titles = [h.title for h in lib.search("mercury", limit=5)]
+    assert titles[0] == "Mercury"                                   # the title itself
+    assert titles.index("Mercury (planet)") < titles.index("Mercury Seven")  # "query (qualifier)" before "query ..."
+    assert titles.index("Mercury Seven") < titles.index("Amalgam")  # a title that starts with it, before one that does not
+
+
+@pytest.mark.parametrize(
+    ("title", "spoken"),
+    [("Mercury (planet)", "Mercury, planet"), ("Amalgam (dentistry)", "Amalgam, dentistry"), ("Napoleon", "Napoleon"), ("(odd)", "(odd)"), ("A (b) (c)", "A (b), c")],
+)
+def test_titles_are_read_without_brackets(title: str, spoken: str) -> None:
+    assert speakable_title(title) == spoken
+
+
 def test_exact_title_is_case_insensitive_on_first_letter(tmp_path: Path) -> None:
     _make_zim(tmp_path, "b", {"Moon": "<p>The Moon orbits the Earth every 27 days.</p>", "Full_moon": "<p>moon moon moon moon.</p>"})
     lib = ZimLibrary([str(tmp_path)])
     lib.rescan()
     assert lib.search("moon")[0].title == "Moon"
+
+
+@pytest.mark.parametrize(
+    ("written", "spoken"),
+    [
+        (
+            "Napoleon Bonaparte (born Napoleone di Buonaparte; 15 August 1769 – 5 May 1821), later known as Napoleon I, was an emperor.",
+            "Napoleon Bonaparte, later known as Napoleon I, was an emperor.",
+        ),
+        ("Aspirin (/ˈæsp(ə)rɪn/) is a drug.[1] It reduces fever.[2][3]", "Aspirin is a drug. It reduces fever."),
+        ("Mercury (planet (see also Venus)) is small.", "Mercury is small."),
+        ("No brackets here, so nothing changes.", "No brackets here, so nothing changes."),
+    ],
+)
+def test_speakable_drops_brackets_dates_and_footnotes(written: str, spoken: str) -> None:
+    assert speakable(written) == spoken
 
 
 def test_opening_sentences_skip_hatnotes() -> None:

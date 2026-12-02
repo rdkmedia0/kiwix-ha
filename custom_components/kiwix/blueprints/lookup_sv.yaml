@@ -1,0 +1,59 @@
+blueprint:
+  name: Kiwix - slå upp (Svenska)
+  description: >-
+    Säg till exempel "slå upp Merkurius" och hör början av den bästa träffen i ditt offlinebibliotek från Kiwix.
+    Det behövs varken internet eller någon AI-modell. Det hittar ämnen, inte svar: "aspirin" fungerar,
+    "hur behandlar jag en brännskada" gör det inte. Svaret kommer från dina egna böcker, som bör vara på
+    svenska för att ämnet ska hittas.
+  domain: automation
+  author: Kiwix for Home Assistant (unofficial community project)
+  input:
+    phrases:
+      name: Vad du säger
+      description: >-
+        En fras per rad. {query} är ämnet. Håll fraserna specifika: Home Assistant ger frasutlösare företräde
+        framför sina egna kommandon, så en mycket bred fras som "vad är {query}" skulle också fånga
+        "vad är temperaturen i köket".
+      default:
+        - "slå upp {query}"
+        - "sök i [mitt|vårt|det] (biblioteket|bibliotek|uppslagsverket) efter {query}"
+        - "berätta [för mig] om {query}"
+        - "fråga [biblioteket|uppslagsverket|Kiwix] om {query}"
+      selector:
+        text:
+          multiple: true
+    summary_length:
+      name: Antal meningar
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 6
+          mode: box
+    book:
+      name: Sök bara i den här boken
+      description: Lämna tomt för att söka i alla böcker. Annars bokens id, alltså filnamnet utan .zim.
+      default: ""
+      selector:
+        text:
+mode: parallel
+max: 5
+triggers:
+  - trigger: conversation
+    command: !input phrases
+actions:
+  - action: kiwix.lookup
+    data:
+      query: "{{ trigger.slots.query }}"
+      sentences: !input summary_length
+      book: !input book
+    response_variable: result
+  - set_conversation_response: >-
+      {%- if result.found -%}
+        {%- if result.title | lower not in result.spoken | lower %}{{ result.spoken_title | default(result.title) }}. {% endif -%}
+        {{ result.spoken }}
+      {%- elif result.alternatives -%}
+        Jag hittade inget om {{ trigger.slots.query }}. Menade du {{ result.alternatives[:2] | join(' eller ') }}?
+      {%- else -%}
+        Jag hittade inget om {{ trigger.slots.query }} i ditt offlinebibliotek.
+      {%- endif -%}

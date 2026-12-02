@@ -1,0 +1,59 @@
+blueprint:
+  name: Kiwix - поиск (Русский)
+  description: >-
+    Скажите, например, "найди Меркурий в библиотеке" и услышите начало подходящей статьи из вашей
+    офлайн-библиотеки Kiwix. Не нужны ни интернет, ни модель ИИ. Находятся темы, а не ответы:
+    "аспирин" сработает, "как лечить ожог" нет. Ответ берётся из ваших собственных книг, которые должны
+    быть на русском языке, чтобы тема нашлась.
+  domain: automation
+  author: Kiwix for Home Assistant (unofficial community project)
+  input:
+    phrases:
+      name: Что вы говорите
+      description: >-
+        Одна фраза в строке. {query} это тема. Делайте фразы конкретными: Home Assistant отдаёт приоритет
+        триггерам-фразам перед своими командами, поэтому слишком общая фраза вроде "что такое {query}"
+        перехватила бы и "что такое температура на кухне".
+      default:
+        - "(найди|поищи) {query} в (библиотеке|энциклопедии)"
+        - "(найди|поищи) в (библиотеке|энциклопедии) {query}"
+        - "(расскажи|скажи) [мне] (про|о|об) {query}"
+        - "спроси [у] (библиотеки|энциклопедии|Kiwix) про {query}"
+      selector:
+        text:
+          multiple: true
+    summary_length:
+      name: Количество предложений
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 6
+          mode: box
+    book:
+      name: Искать только в этой книге
+      description: Оставьте пустым, чтобы искать во всех книгах. Иначе идентификатор книги, то есть имя файла без .zim.
+      default: ""
+      selector:
+        text:
+mode: parallel
+max: 5
+triggers:
+  - trigger: conversation
+    command: !input phrases
+actions:
+  - action: kiwix.lookup
+    data:
+      query: "{{ trigger.slots.query }}"
+      sentences: !input summary_length
+      book: !input book
+    response_variable: result
+  - set_conversation_response: >-
+      {%- if result.found -%}
+        {%- if result.title | lower not in result.spoken | lower %}{{ result.spoken_title | default(result.title) }}. {% endif -%}
+        {{ result.spoken }}
+      {%- elif result.alternatives -%}
+        Я ничего не нашёл про {{ trigger.slots.query }}. Вы имели в виду {{ result.alternatives[:2] | join(' или ') }}?
+      {%- else -%}
+        Я ничего не нашёл про {{ trigger.slots.query }} в вашей офлайн-библиотеке.
+      {%- endif -%}

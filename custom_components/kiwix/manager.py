@@ -20,7 +20,7 @@ from .backend import KiwixBackend
 from .catalog import async_search_catalog
 from .const import DOMAIN, EVENT_DOWNLOAD_FINISHED, EVENT_DOWNLOAD_PROGRESS, MAX_ALTERNATIVES
 from .downloader import DownloadError, async_download, filename_from_url
-from .text import clean_query, html_to_text, opening_sentences
+from .text import clean_query, html_to_text, opening_sentences, speakable, speakable_title
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,18 +53,22 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
         article = await backend.async_get_article(hit.book, hit.path)
         if article is None:
             continue
-        summary = opening_sentences(html_to_text(article.html), sentences)
+        plain = html_to_text(article.html)
+        summary = opening_sentences(plain, sentences)
         if not summary:
             continue
         return {
             "found": True,
             "title": article.title,
+            "spoken_title": speakable_title(article.title),
             "book": article.book,
             "path": article.path,
             "summary": summary,
+            # for a voice: the same opening without brackets, dates and pronunciation guides
+            "spoken": opening_sentences(speakable(plain), sentences) or summary,
             "alternatives": [h.title for i, h in enumerate(hits) if i != index],
         }
-    return {"found": False, "summary": "", "alternatives": [h.title for h in hits]}
+    return {"found": False, "summary": "", "spoken": "", "alternatives": [h.title for h in hits]}
 
 
 async def search_catalog(hass: HomeAssistant, query: str, language: str | None, count: int) -> list[dict[str, Any]]:
