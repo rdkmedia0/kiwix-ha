@@ -274,3 +274,32 @@ async def test_lookup_does_not_read_out_an_unrelated_article(hass, tmp_path) -> 
     result = await manager.lookup(hass, "foot", None, 2)
     assert result["found"] is False and result["alternatives"] == []  # full text finds it, but it is not about "foot"
     assert (await manager.lookup(hass, "Mollusca", None, 2))["found"] is True
+
+
+async def test_lookup_says_when_the_page_exists_but_is_empty(hass, tmp_path) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: PLC0415
+
+    from custom_components.kiwix import manager  # noqa: PLC0415
+    from custom_components.kiwix.const import CONF_SOURCES, DOMAIN  # noqa: PLC0415
+    from custom_components.kiwix.voice import build_reply, load_sentences  # noqa: PLC0415
+
+    folder = tmp_path / "med"
+    folder.mkdir()
+    _make_zim(
+        folder,
+        "med",
+        {
+            "Headache": "<html><body><h1>Headache</h1><table><tr><td>infobox only</td></tr></table></body></html>",
+            "Short": "<p>Short is a stub page.</p>",
+            "Mollusca": "<p>" + "Molluscs are soft bodied animals found in the sea. " * 20 + "A headache is not one.</p>",
+        },
+    )
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(folder)]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await manager.lookup(hass, "headaches", None, 2)
+    assert result["found"] is False and result["empty"]["title"] == "Headache"  # not Mollusca: say the page is empty
+    texts = load_sentences()["en"]
+    assert build_reply(result, "headaches", texts, "en") == "I found Headache in your library, but that page has no text to read."
+    assert (await manager.lookup(hass, "Short", None, 2))["found"] is True  # a one-line page is still read out

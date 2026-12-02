@@ -24,6 +24,20 @@ SENTENCES_FILE = Path(__file__).parent / "voice_sentences.json"
 
 BLUEPRINT_DIR = Path(__file__).parent / "blueprints"
 
+# Said when a page matching the request exists but has no text to read out. Not checked by native speakers.
+EMPTY_PAGE = {
+    "en": "I found {title} in your library, but that page has no text to read.",
+    "de": "Ich habe {title} in deiner Bibliothek gefunden, aber die Seite enthält keinen Text.",
+    "fr": "J'ai trouvé {title} dans ta bibliothèque, mais cette page ne contient aucun texte.",
+    "es": "Encontré {title} en tu biblioteca, pero esa página no tiene texto.",
+    "it": "Ho trovato {title} nella tua biblioteca, ma quella pagina non contiene testo.",
+    "pt": "Encontrei {title} na tua biblioteca, mas essa página não tem texto.",
+    "nl": "Ik vond {title} in je bibliotheek, maar die pagina bevat geen tekst.",
+    "pl": "Znalazłem {title} w twojej bibliotece, ale ta strona nie zawiera tekstu.",
+    "sv": "Jag hittade {title} i ditt bibliotek, men sidan innehåller ingen text.",
+    "ru": "Я нашёл {title} в твоей библиотеке, но на этой странице нет текста.",
+}
+
 # Written in the language itself. The phrases and replies were not checked by native speakers.
 LANGUAGES = {
     "en": "English",
@@ -134,13 +148,17 @@ def load_sentences() -> dict[str, dict[str, Any]]:
     return json.loads(SENTENCES_FILE.read_text(encoding="utf-8"))
 
 
-def build_reply(result: dict[str, Any], query: str, texts: dict[str, Any]) -> str:
+def build_reply(result: dict[str, Any], query: str, texts: dict[str, Any], language: str = "en") -> str:
     """The sentence to speak for a lookup result, in the language of `texts`."""
     if result["found"]:
         spoken = result["spoken"]
         title = result.get("spoken_title") or result["title"]
         # name the article unless the answer already does
         return spoken if result["title"].lower() in spoken.lower() else f"{title}. {spoken}"
+    empty = result.get("empty")
+    if empty:  # the page exists but has no text to read out
+        template = EMPTY_PAGE.get(language, EMPTY_PAGE["en"])
+        return template.format(title=empty["title"])
     if result["alternatives"]:
         return texts["did_you_mean"].format(query=query, options=f" {texts['or']} ".join(result["alternatives"][:2]))
     return texts["not_found"].format(query=query)
@@ -162,7 +180,7 @@ def async_register_voice(
         _LOGGER.warning("Voice lookup is on, but Home Assistant's Assist is not available, so it is skipped")
         return lambda: None
 
-    def make(texts: dict[str, Any]):
+    def make(texts: dict[str, Any], language: str):
         async def answer(user_input: Any, result: Any) -> str | None:
             entity = result.entities.get("query")
             query = str(entity.value if entity and entity.value else "").strip()
@@ -179,14 +197,14 @@ def async_register_voice(
             except Exception:  # noqa: BLE001 - say so rather than stay silent
                 _LOGGER.exception("Voice lookup of %s failed", query)
                 return None
-            return build_reply(found, query, texts)
+            return build_reply(found, query, texts, language)
 
         return answer
 
     undo = []
     for language, texts in sentences.items():
         try:
-            undo.append(agent.register_trigger(sentences=texts["phrases"], trigger_callback=make(texts)))
+            undo.append(agent.register_trigger(sentences=texts["phrases"], trigger_callback=make(texts, language)))
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Could not register the %s voice phrases", language)
 

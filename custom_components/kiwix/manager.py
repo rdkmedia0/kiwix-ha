@@ -50,6 +50,7 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
     """Search, open the best hit and return its opening sentences. Tier 0: no model."""
     backend = get_entry(hass).runtime_data.backend
     hits = await backend.async_search(clean_query(query), book, limit=1 + MAX_ALTERNATIVES)
+    empty: dict[str, str] | None = None  # the first page that matches the query but has nothing to read out
     for index, hit in enumerate(hits):
         article = await backend.async_get_article(hit.book, hit.path)
         if article is None:
@@ -57,9 +58,12 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
         plain = html_to_text(article.html)
         if not is_about(query, article.title, plain):
             continue  # a loose full-text match is not an answer
-        summary = opening_sentences(plain, sentences)
+        # shorter paragraphs count as a second try: a stub page may hold only a line or two
+        summary = opening_sentences(plain, sentences) or opening_sentences(plain, sentences, min_paragraph_chars=15)
         if not summary:
-            continue
+            if empty is None:
+                empty = {"title": article.title, "book": article.book, "path": article.path}
+            continue  # keep looking, but remember it: saying "that page is empty" beats saying nothing was found
         return {
             "found": True,
             "title": article.title,
@@ -68,10 +72,16 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
             "path": article.path,
             "summary": summary,
             # for a voice: the same opening without brackets, dates and pronunciation guides
-            "spoken": opening_sentences(speakable(plain), sentences) or summary,
+            "spoken": opening_sentences(speakable(plain), sentences) or opening_sentences(speakable(plain), sentences, min_paragraph_chars=15) or summary,
             "alternatives": [h.title for i, h in enumerate(hits) if i != index and title_mentions(h.title, query)],
         }
-    return {"found": False, "summary": "", "spoken": "", "alternatives": [h.title for h in hits if title_mentions(h.title, query)]}
+    return {
+        "found": False,
+        "summary": "",
+        "spoken": "",
+        "empty": empty,
+        "alternatives": [h.title for h in hits if title_mentions(h.title, query) and not (empty and h.title == empty["title"])],
+    }
 
 
 async def search_catalog(
