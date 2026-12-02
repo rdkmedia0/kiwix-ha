@@ -1,3 +1,5 @@
+<img src="docs/icon.png" alt="" width="96" align="right">
+
 # Kiwix for Home Assistant
 
 Offline reference library for Home Assistant. Reads Kiwix ZIM archives, shows them in an HA panel and lets HA's assistant look up and summarise content during an internet outage.
@@ -27,7 +29,7 @@ Requires Home Assistant 2026.8.0 or newer (placeholder, to be confirmed).
 
 ## Unofficial, and about the content
 
-This is an independent community project. It is **not made by, affiliated with or endorsed by Kiwix**. "Kiwix" is the name of the offline reader and library it works with.
+This is an independent community project. It is **not made by, affiliated with or endorsed by Kiwix**. "Kiwix" is the name of the offline reader and library it works with, and is used here only to say what this project is compatible with. The icon is original artwork made for this project; no Kiwix logo or other Kiwix imagery is used or shipped.
 
 - **No content is included or redistributed.** The integration downloads ZIM files you choose, directly from the Kiwix catalog and its mirrors, onto your own Home Assistant machine.
 - **Each ZIM has its own licence.** Wikipedia and Stack Exchange material is generally CC BY-SA, which requires credit and share-alike when you redistribute it; other books differ. The pages keep their original attribution. Check a book's licence before sharing it with anyone.
