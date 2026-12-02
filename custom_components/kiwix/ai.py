@@ -3,11 +3,10 @@
 Two ways, both optional and both using an AI assistant the person has already set up with one of Home
 Assistant's own integrations (Ollama, OpenAI, Google, Anthropic and others). Nothing here ships or runs a model.
 
-1. Tools. With "Offer the library to AI assistants" on, a "Kiwix library" tool set is registered with Home
-   Assistant's LLM API. In that assistant's settings the person ticks it, and the assistant can then search
+1. Tools. A "Kiwix library" tool set is always registered with Home Assistant's LLM API. In that assistant's settings the person ticks it, and the assistant can then search
    the books and read them a piece at a time, so it can summarise and answer follow-up questions.
-2. Spoken answers. When a conversation agent is chosen, "Kiwix, tell me about X" hands the opening of the
-   best article to that agent to write the answer. If the agent is unavailable the plain opening is read instead.
+2. Spoken answers. When the voice assistant that heard "Kiwix, tell me about X" uses an AI, the article text is
+   handed to that AI to write the answer. If the agent is unavailable the plain opening is read instead.
 """
 
 from __future__ import annotations

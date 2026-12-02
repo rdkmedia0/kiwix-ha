@@ -15,7 +15,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kiwix import ai
-from custom_components.kiwix.const import CONF_AI_AGENT, CONF_AI_TOOLS, CONF_SOURCES, DOMAIN
+from custom_components.kiwix.const import CONF_SOURCES, DOMAIN
 
 from .test_library import MERCURY, _make_zim
 
@@ -44,13 +44,13 @@ async def _call(hass: HomeAssistant, tool: str, **args):
     return await instance.async_call_tool(llm.ToolInput(tool_name=tool, tool_args=args))
 
 
-async def test_tools_are_only_offered_when_switched_on(hass, tmp_path) -> None:
+async def test_the_tool_set_is_always_available_without_a_switch(hass, tmp_path) -> None:
     await _setup(hass, tmp_path)
-    assert ai.API_ID not in [a.id for a in llm.async_get_apis(hass)]
+    assert ai.API_ID in [a.id for a in llm.async_get_apis(hass)]
 
 
 async def test_the_library_is_a_tool_set_an_assistant_can_be_given(hass, tmp_path) -> None:
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     assert [(a.id, a.name) for a in llm.async_get_apis(hass) if a.id == ai.API_ID] == [("kiwix", "Kiwix library")]
     instance = await llm.async_get_api(hass, ai.API_ID, _ctx())
     assert {t.name for t in instance.tools} == {"kiwix__search", "kiwix__read", "kiwix__books"}
@@ -60,7 +60,7 @@ async def test_the_library_is_a_tool_set_an_assistant_can_be_given(hass, tmp_pat
 
 async def test_a_signed_in_user_of_the_assistant_may_use_the_tools(hass, tmp_path, hass_read_only_user) -> None:
     """Found with a real Ollama assistant: a request made by a user (not by the system) checks the API's permissions."""
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     ctx = llm.LLMContext(platform="ollama", context=Context(user_id=hass_read_only_user.id), language="en", assistant="conversation", device_id=None)
     instance = await llm.async_get_api(hass, ai.API_ID, ctx)
     result = await instance.async_call_tool(llm.ToolInput(tool_name="kiwix__books", tool_args={}))
@@ -68,7 +68,7 @@ async def test_a_signed_in_user_of_the_assistant_may_use_the_tools(hass, tmp_pat
 
 
 async def test_search_then_read_in_pieces(hass, tmp_path) -> None:
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     found = await _call(hass, "kiwix__search", query="Saturn")
     hit = found.data["results"][0]
     assert hit["title"] == "Saturn" and hit["book"] == "planets"
@@ -88,7 +88,7 @@ async def test_search_then_read_in_pieces(hass, tmp_path) -> None:
 
 async def test_a_book_name_that_does_not_exist_searches_everywhere(hass, tmp_path) -> None:
     """Found with a real Ollama model: it passed the topic ("Antarctica", "Wikipedia") as the book and got nothing back."""
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     for book in ("Saturn", "Wikipedia", "planets "):
         found = await _call(hass, "kiwix__search", query="Saturn", book=book)
         assert [h["title"] for h in found.data["results"]][:1] == ["Saturn"], book
@@ -97,20 +97,20 @@ async def test_a_book_name_that_does_not_exist_searches_everywhere(hass, tmp_pat
 
 
 async def test_reading_something_missing_says_how_to_find_it(hass, tmp_path) -> None:
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     result = await _call(hass, "kiwix__read", book="planets", path="Nope")
     assert result.error is True and "kiwix__search" in result.data["error"]
 
 
 async def test_the_books_tool_lists_what_is_installed(hass, tmp_path) -> None:
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     books = (await _call(hass, "kiwix__books")).data["books"]
     assert [b["id"] for b in books] == ["planets"]
 
 
-async def test_switching_it_off_takes_the_tools_away(hass, tmp_path) -> None:
-    entry = await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
-    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_TOOLS: False})
+async def test_unloading_takes_the_tools_away(hass, tmp_path) -> None:
+    entry = await _setup(hass, tmp_path)
+    assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert ai.API_ID not in [a.id for a in llm.async_get_apis(hass)]
 
@@ -131,29 +131,57 @@ async def _say(hass: HomeAssistant, text: str) -> str:
     return result.response.speech["plain"]["speech"]
 
 
-async def test_a_chosen_agent_writes_the_spoken_answer_from_the_article(hass, tmp_path) -> None:
-    _agent(hass)
-    await _setup(hass, tmp_path, {CONF_AI_AGENT: "conversation.my_ollama"})
+class _Triggers:
+    """Stands in for Assist's sentence-trigger registry, so a request can be sent from a chosen voice assistant."""
+
+    def __init__(self) -> None:
+        self.callbacks: list[tuple[list[str], object]] = []
+
+    def register_trigger(self, sentences, trigger_callback):
+        self.callbacks.append((sentences, trigger_callback))
+        return lambda: None
+
+
+async def _say_from(hass: HomeAssistant, tmp_path: Path, agent_id: str, text: str = "kiwix tell me about Mercury") -> str | None:
+    """What the English voice phrase answers when the voice assistant that heard it uses `agent_id`."""
+    triggers = _Triggers()
+    with patch("homeassistant.components.conversation.agent_manager.get_agent_manager", return_value=triggers):
+        await _setup(hass, tmp_path)
+    callback = next(cb for sentences, cb in triggers.callbacks if any("tell me about {query}" in x and x.startswith("kiwix tell") for x in sentences))
+    user_input = SimpleNamespace(text=text, language="en", context=Context(), agent_id=agent_id)
+    result = SimpleNamespace(entities={"query": SimpleNamespace(value="Mercury")})
+    return await callback(user_input, result)
+
+
+async def test_the_voice_assistants_own_ai_writes_the_spoken_answer_from_the_article(hass, tmp_path) -> None:
+    ollama = _agent(hass)
     fake = AsyncMock(return_value=_fake_reply("Mercury is the smallest planet, closest to the Sun."))
     with patch("custom_components.kiwix.ai.async_converse", fake):
-        speech = await _say(hass, "kiwix tell me about Mercury")
+        speech = await _say_from(hass, tmp_path, ollama)
     assert speech == "Mercury is the smallest planet, closest to the Sun."
     prompt = fake.call_args.args[1]
     assert "tell me about Mercury" in prompt and "smallest planet in the Solar System" in prompt  # the request and the book's text
-    assert fake.call_args.kwargs["agent_id"] == "conversation.my_ollama" and "<" not in prompt
+    assert fake.call_args.kwargs["agent_id"] == ollama and "<" not in prompt
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("model is down"), _fake_reply("", "error")])
-async def test_if_the_agent_fails_the_plain_opening_is_read(hass, tmp_path, failure) -> None:
-    _agent(hass)
-    await _setup(hass, tmp_path, {CONF_AI_AGENT: "conversation.my_ollama"})
+async def test_if_the_ai_fails_the_plain_opening_is_read(hass, tmp_path, failure) -> None:
+    ollama = _agent(hass)
     fake = AsyncMock(side_effect=failure) if isinstance(failure, Exception) else AsyncMock(return_value=failure)
     with patch("custom_components.kiwix.ai.async_converse", fake):
-        speech = await _say(hass, "kiwix tell me about Mercury")
+        speech = await _say_from(hass, tmp_path, ollama)
     assert "smallest planet in the Solar System" in speech
 
 
-async def test_without_a_chosen_agent_the_plain_opening_is_read(hass, tmp_path) -> None:
+@pytest.mark.parametrize("agent", ["conversation.home_assistant", "homeassistant", None])
+async def test_the_built_in_assistant_is_not_an_ai_so_the_plain_opening_is_read(hass, tmp_path, agent) -> None:
+    with patch("custom_components.kiwix.ai.async_converse", AsyncMock()) as fake:
+        speech = await _say_from(hass, tmp_path, agent)
+    fake.assert_not_called()
+    assert "smallest planet" in speech
+
+
+async def test_it_works_through_the_real_default_assistant_with_no_ai(hass, tmp_path) -> None:
     await _setup(hass, tmp_path)
     with patch("custom_components.kiwix.ai.async_converse", AsyncMock()) as fake:
         assert "smallest planet" in await _say(hass, "kiwix tell me about Mercury")
@@ -169,7 +197,7 @@ def test_the_prompt_names_the_language_and_keeps_to_the_text() -> None:
 
 @pytest.mark.parametrize("platform", ["ollama", "llama_cpp", "openai_conversation", "anthropic"])
 async def test_any_assistant_gets_the_tools(hass, tmp_path, platform) -> None:
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     ctx = llm.LLMContext(platform=platform, context=Context(), language="en", assistant="conversation", device_id=None)
     instance = await llm.async_get_api(hass, ai.API_ID, ctx)
     assert {t.name for t in instance.tools} == {"kiwix__search", "kiwix__read", "kiwix__books"}
@@ -179,7 +207,7 @@ async def test_a_cloud_assistant_is_flagged_once_as_against_the_design(hass, tmp
     from custom_components.kiwix import local_ai  # noqa: PLC0415
 
     local_ai._WARNED.clear()
-    await _setup(hass, tmp_path, {CONF_AI_TOOLS: True})
+    await _setup(hass, tmp_path)
     for platform in ("openai_conversation", "openai_conversation", "ollama"):
         ctx = llm.LLMContext(platform=platform, context=Context(), language="en", assistant="conversation", device_id=None)
         await llm.async_get_api(hass, ai.API_ID, ctx)
@@ -187,14 +215,13 @@ async def test_a_cloud_assistant_is_flagged_once_as_against_the_design(hass, tmp
     assert len(warnings) == 1 and "openai_conversation" in warnings[0].getMessage()
 
 
-async def test_a_cloud_agent_still_writes_the_answer_but_is_flagged(hass, tmp_path, caplog) -> None:
+async def test_a_cloud_voice_assistant_still_answers_but_is_flagged(hass, tmp_path, caplog) -> None:
     from custom_components.kiwix import local_ai  # noqa: PLC0415
 
     local_ai._WARNED.clear()
     cloud = _agent(hass, "openai_conversation", "chatgpt")
-    await _setup(hass, tmp_path, {CONF_AI_AGENT: cloud})
     fake = AsyncMock(return_value=_fake_reply("Mercury is the smallest planet."))
     with patch("custom_components.kiwix.ai.async_converse", fake):
-        speech = await _say(hass, "kiwix tell me about Mercury")
+        speech = await _say_from(hass, tmp_path, cloud)
     assert speech == "Mercury is the smallest planet." and fake.call_count == 1
     assert any("against its design" in r.getMessage() for r in caplog.records)

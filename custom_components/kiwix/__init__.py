@@ -13,8 +13,6 @@ from homeassistant.helpers.typing import ConfigType
 from . import ai, manager, pack_manager, updates, voice
 from .backend import LibzimBackend
 from .const import (
-    CONF_AI_AGENT,
-    CONF_AI_TOOLS,
     CONF_SOURCES,
     CONF_VOICE,
     DEFAULT_SENTENCES,
@@ -125,9 +123,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KiwixConfigEntry) -> boo
     hass.data["kiwix_voice_enabled"] = voice_on
     if voice_on:
         sentences = await hass.async_add_executor_job(voice.load_sentences)
-        entry.async_on_unload(voice.async_register_voice(hass, True, sentences, entry.options.get(CONF_AI_AGENT)))
-    if entry.options.get(CONF_AI_TOOLS, False):
-        entry.async_on_unload(ai.async_register_tools(hass))
+        entry.async_on_unload(voice.async_register_voice(hass, True, sentences))
+    # The "Kiwix library" tool set is always offered; it does nothing until the person ticks it in an AI assistant's settings.
+    entry.async_on_unload(ai.async_register_tools(hass))
     entry.async_on_unload(entry.add_update_listener(_reload_on_options))
     await async_register_panel(hass)
     entry.async_create_background_task(hass, pack_manager.resume_pack(hass, entry), "kiwix pack resume")

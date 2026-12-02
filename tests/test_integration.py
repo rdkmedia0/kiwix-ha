@@ -95,14 +95,7 @@ async def test_missing_non_default_source_does_not_fail_setup_or_get_created(has
     assert not Path("/media/unplugged").exists()
 
 
-@pytest.mark.parametrize("platform", ["ollama", "llama_cpp", "openai_conversation"])
-async def test_any_ai_assistant_can_be_chosen(hass: HomeAssistant, default_dir: Path, platform: str) -> None:
-    """Local is the design, but a cloud assistant is the person's choice: it is flagged in the log, not refused."""
-    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-
-    from custom_components.kiwix.const import CONF_AI_AGENT  # noqa: PLC0415
-
-    agent = er.async_get(hass).async_get_or_create("conversation", platform, f"{platform}-x", suggested_object_id="agent").entity_id
+async def test_the_options_are_only_folders_and_voice(hass: HomeAssistant, default_dir: Path) -> None:
+    """No AI settings: the tool set is always offered and the voice assistant's own AI is used."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SOURCES: [str(default_dir)], CONF_AI_AGENT: agent})
-    assert result["type"] is FlowResultType.CREATE_ENTRY and result["options"][CONF_AI_AGENT] == agent
+    assert {str(k) for k in result["data_schema"].schema} == {"sources", "voice"}

@@ -148,6 +148,16 @@ def load_sentences() -> dict[str, dict[str, Any]]:
     return json.loads(SENTENCES_FILE.read_text(encoding="utf-8"))
 
 
+# The built-in assistant is not an AI: it cannot write an answer from an article.
+DEFAULT_AGENTS = ("conversation.home_assistant", "homeassistant")
+
+
+def pipeline_agent(user_input: Any) -> str | None:
+    """The conversation agent of the voice assistant that heard the request, if it is an AI (not Home Assistant's own)."""
+    agent = getattr(user_input, "agent_id", None)
+    return agent if agent and agent not in DEFAULT_AGENTS else None
+
+
 def build_reply(result: dict[str, Any], query: str, texts: dict[str, Any], language: str = "en") -> str:
     """The sentence to speak for a lookup result, in the language of `texts`."""
     if result["found"]:
@@ -165,7 +175,7 @@ def build_reply(result: dict[str, Any], query: str, texts: dict[str, Any], langu
 
 
 def async_register_voice(
-    hass: HomeAssistant, enabled: bool, sentences: dict[str, dict[str, Any]], agent_id: str | None = None
+    hass: HomeAssistant, enabled: bool, sentences: dict[str, dict[str, Any]]
 ) -> Callable[[], None]:
     """Register the "look up X" sentences with Home Assistant's conversation agent. Returns the undo function."""
     from . import manager  # noqa: PLC0415 - manager imports this package's backend; keep import order simple
@@ -186,7 +196,8 @@ def async_register_voice(
             query = str(entity.value if entity and entity.value else "").strip()
             if not query:
                 return None
-            if agent_id:  # an AI assistant the person chose writes the answer; None means it could not, so read the plain opening
+            agent_id = pipeline_agent(user_input)
+            if agent_id:  # the voice assistant's own AI writes the answer; None means it could not, so read the plain opening
                 from . import ai  # noqa: PLC0415
 
                 written = await ai.async_spoken_answer(hass, agent_id, user_input, query)
