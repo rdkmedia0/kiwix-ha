@@ -240,3 +240,37 @@ def test_documents_skips_huge_books(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     lib.rescan()
     monkeypatch.setattr(library, "MAX_SCAN_ENTRIES", 1)
     assert lib.documents("big") == []
+
+
+def test_is_about_rejects_a_loose_full_text_match() -> None:
+    from text import is_about, query_stems, title_mentions  # noqa: PLC0415
+
+    molluscs = "Mollusca is a phylum of protostomic invertebrate animals, whose members are known as molluscs or mollusks."
+    assert query_stems("headaches") == ["heada"] and query_stems("Michael Jackson") == ["micha", "jacks"]
+    assert not is_about("headaches", "Mollusca", molluscs)
+    assert is_about("headaches", "Headache", "A headache is pain in the head.")  # the title matches though the form differs
+    assert is_about("droughts", "Weather", "A drought is a long period without rain.")  # or the opening does
+    assert is_about("mercury planet", "Mercury (planet)", "Mercury is the smallest planet.")
+    assert not is_about("michael jackson", "Michael Phelps", "Michael Phelps is a swimmer.")  # every word must match
+    assert is_about("??", "Anything", "x")  # nothing to check: do not reject
+    assert title_mentions("Headache disorders", "headaches") and not title_mentions("Mollusca", "headaches")
+
+
+async def test_lookup_does_not_read_out_an_unrelated_article(hass, tmp_path) -> None:
+    from homeassistant.core import HomeAssistant  # noqa: F401, PLC0415
+    from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: PLC0415
+
+    from custom_components.kiwix import manager  # noqa: PLC0415
+    from custom_components.kiwix.const import CONF_SOURCES, DOMAIN  # noqa: PLC0415
+
+    filler = "Molluscs are soft bodied animals found in the sea and on land. " * 20  # pushes the later words out of the opening
+    folder = tmp_path / "books"
+    folder.mkdir()
+    _make_zim(folder, "animals", {"Mollusca": f"<p>{filler}</p><p>The muscular foot is used for crawling.</p>"})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, options={CONF_SOURCES: [str(folder)]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await manager.lookup(hass, "foot", None, 2)
+    assert result["found"] is False and result["alternatives"] == []  # full text finds it, but it is not about "foot"
+    assert (await manager.lookup(hass, "Mollusca", None, 2))["found"] is True

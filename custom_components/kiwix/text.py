@@ -101,3 +101,31 @@ def opening_sentences(text: str, count: int = 3, min_paragraph_chars: int = 40) 
         if len(paragraph) >= min_paragraph_chars and not _HATNOTE.match(paragraph):
             return " ".join(_SENTENCE.split(paragraph)[:count])
     return ""
+
+
+_QUERY_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def query_stems(query: str) -> list[str]:
+    """The query's words cut to a shared beginning, so "headaches" matches "Headache" and "droughts" matches "drought"."""
+    return [w[:5] if len(w) > 5 else w for w in _QUERY_WORD.findall(query.casefold()) if len(w) >= 2]
+
+
+def title_mentions(title: str, query: str) -> bool:
+    """True if the title contains any of the query's words (a plausible "did you mean")."""
+    t = title.casefold()
+    return any(stem in t for stem in query_stems(query))
+
+
+def is_about(query: str, title: str, plain: str, opening_chars: int = 800) -> bool:
+    """Whether an article is plausibly about the query: every query word is in its title or in its opening.
+
+    Full-text search ranks by loose matches, so with no article on the subject the top hit can be anything
+    (a search for "headaches" returned the article on molluscs). Reading that out as the answer is worse than
+    saying nothing was found.
+    """
+    stems = query_stems(query)
+    if not stems:
+        return True
+    title_l, opening = title.casefold(), plain[:opening_chars].casefold()
+    return all(s in title_l for s in stems) or all(s in opening for s in stems)

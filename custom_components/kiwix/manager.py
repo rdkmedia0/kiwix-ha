@@ -21,7 +21,7 @@ from .backend import KiwixBackend
 from .catalog import async_catalog_filters, async_search_catalog
 from .const import DOMAIN, EVENT_DOWNLOAD_FINISHED, EVENT_DOWNLOAD_PROGRESS, MAX_ALTERNATIVES
 from .downloader import DownloadError, async_download, filename_from_url
-from .text import clean_query, html_to_text, opening_sentences, speakable, speakable_title
+from .text import clean_query, html_to_text, is_about, opening_sentences, speakable, speakable_title, title_mentions
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,6 +55,8 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
         if article is None:
             continue
         plain = html_to_text(article.html)
+        if not is_about(query, article.title, plain):
+            continue  # a loose full-text match is not an answer
         summary = opening_sentences(plain, sentences)
         if not summary:
             continue
@@ -67,9 +69,9 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
             "summary": summary,
             # for a voice: the same opening without brackets, dates and pronunciation guides
             "spoken": opening_sentences(speakable(plain), sentences) or summary,
-            "alternatives": [h.title for i, h in enumerate(hits) if i != index],
+            "alternatives": [h.title for i, h in enumerate(hits) if i != index and title_mentions(h.title, query)],
         }
-    return {"found": False, "summary": "", "spoken": "", "alternatives": [h.title for h in hits]}
+    return {"found": False, "summary": "", "spoken": "", "alternatives": [h.title for h in hits if title_mentions(h.title, query)]}
 
 
 async def search_catalog(
