@@ -350,7 +350,12 @@ const STYLE = `
   iframe.page-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
   @media (max-width: 640px) {
     .crumbs .cur, .crumbs .sep, .crumbs #crumb-books, .crumbs .crumb.book span { display: none; }
-    .rbar .searchbox { flex: 1 1 120px; }
+    /* on a phone a search box gets a line of its own: beside the buttons it was too narrow to read what was typed */
+    .rbar, .shelfbar { flex-wrap: wrap; }
+    .rbar .crumbs { flex: 1 1 0; }
+    .rbar .searchbox, .shelfbar .searchbox { flex: 1 0 100%; margin-left: 0; }
+    .shelfbar .seg { margin-left: auto; }
+    .searchbox input { font-size: 16px; }  /* smaller than this and iPhones zoom the page in on tapping */
     .item { flex-wrap: wrap; }
     .item .act { min-width: 0; margin-left: 62px; text-align: left; }
   }
