@@ -227,6 +227,11 @@ const STYLE = `
   .bulk .spacer { flex: 1; }
   .pick { flex: none; align-self: center; width: 18px; height: 18px; cursor: pointer; }
   .pick.none { visibility: hidden; }
+  .listrow .pick { margin: 0 8px 0 2px; }
+  .listrow .hit { flex-wrap: wrap; }  /* on a phone the badges go under the title instead of squeezing it away */
+  .listrow .lt { flex: 1 1 120px; min-width: 0; }
+  .dlg-list { max-height: 40vh; overflow: auto; margin: 8px 0; padding-left: 20px; }
+  .dlg-list li { margin: 3px 0; overflow-wrap: anywhere; }
   .listrun { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .count { color: var(--secondary-text-color); font-size: 13px; margin: 4px 4px 8px; }
   .packhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -358,6 +363,7 @@ class KiwixPanel extends HTMLElement {
     this._catalog = null; // null = not searched yet
     this._busy = {};
     this._picked = new Map(); // file -> catalog result, ticked for "Download selected"
+    this._marked = new Set(); // ids of installed books ticked in the list view, for "Delete selected"
     this._shelfHits = null;
     this._reader = null; // {book, url} while a book is open
     try { this._mode = localStorage.getItem("kiwix.shelfMode") || "grid"; } catch { this._mode = "grid"; }
@@ -628,6 +634,65 @@ class KiwixPanel extends HTMLElement {
       if (this._catalog) this._catalog.results.forEach((r) => { if (r.file === b.file) r.installed = false; });
     } catch (err) { this._toast(err.message, true); }
     await this._loadLibrary();
+    this._loadPlan();
+  }
+
+  /** Ticking several books in the list view. A book that is being updated cannot be ticked. */
+  _markable() { return (this._lib?.books || []).filter((b) => !this._lib.updating?.[b.id]); }
+
+  _renderMarkBar(el) {
+    const bar = el.querySelector("#markbar");
+    if (!bar) return;
+    const open = this._markable();
+    const marked = open.filter((b) => this._marked.has(b.id));
+    const size = marked.reduce((sum, b) => sum + (b.size_bytes || 0), 0);
+    const busy = !!this._deleting;
+    bar.innerHTML = `<label class="check"><input type="checkbox" id="markall" ${open.length && marked.length === open.length ? "checked" : ""} ${open.length && !busy ? "" : "disabled"}>Select all</label>
+      <span class="spacer"></span>${busy ? `<span>Deleting…</span>` : marked.length ? `<span>${marked.length} selected, ${fmtBytes(size)}</span>
+      <button class="btn danger" id="delmarked">Delete selected</button><button class="btn quiet" id="unmark">Clear</button>` : ""}`;
+    const all = bar.querySelector("#markall");
+    all.indeterminate = marked.length > 0 && marked.length < open.length;
+    const redraw = () => {
+      el.querySelectorAll("[data-mark]").forEach((c) => { c.checked = this._marked.has(c.dataset.mark); });
+      this._renderMarkBar(el);
+    };
+    all.addEventListener("change", () => {
+      open.forEach((b) => (all.checked ? this._marked.add(b.id) : this._marked.delete(b.id)));
+      redraw();
+      bar.querySelector("#markall").focus(); // redrawn: keep the keyboard where it was
+    });
+    bar.querySelector("#unmark")?.addEventListener("click", () => { this._marked.clear(); redraw(); });
+    bar.querySelector("#delmarked")?.addEventListener("click", () => this._deleteBooks(marked));
+  }
+
+  async _deleteBooks(books) {
+    if (!books.length || this._deleting) return;
+    const size = books.reduce((sum, b) => sum + (b.size_bytes || 0), 0);
+    const what = books.length === 1 ? "1 book" : `${books.length} books`;
+    const ok = await this._confirm({
+      title: `Delete ${what}?`,
+      body: `<ul class="dlg-list">${books.map((b) => `<li>${esc(b.title)} (${fmtBytes(b.size_bytes)})</li>`).join("")}</ul>
+             <p>This removes <b>${fmtBytes(size)}</b> in total.</p>
+             <p>Books from the Kiwix catalog can be downloaded again from <b>Get content</b>.</p>`,
+      ok: `Delete ${what}`,
+      danger: true,
+    });
+    if (!ok) return;
+    this._deleting = true;
+    this._renderShelf();
+    const failed = [];
+    for (const b of books) {   // one at a time, so one that fails does not stop the rest
+      try {
+        await this._ws({ type: "kiwix/delete", book: b.id });
+        this._marked.delete(b.id);
+        if (this._catalog) this._catalog.results.forEach((r) => { if (r.file === b.file) r.installed = false; });
+      } catch (err) { failed.push(`${b.title}: ${err.message}`); }
+    }
+    this._deleting = false;
+    if (failed.length) this._toast(`Deleted ${books.length - failed.length} of ${books.length}. Could not delete ${failed.join("; ")}`, true);
+    else this._toast(`Deleted ${what}`);
+    await this._loadLibrary();
+    this._renderShelf();
     this._loadPlan();
   }
 
@@ -1392,8 +1457,11 @@ class KiwixPanel extends HTMLElement {
     });
     if (mode === "flow") { this._renderFlow(el, books, meta, open, cont, wireContinue); return; }
     if (mode === "list") {
-      el.innerHTML = `<div class="section-title">Your books</div><div class="card" style="padding:4px 14px">${books.map((b, i) => `
-        <div class="listrow"><button class="hit" data-book="${i}" style="padding:12px 4px">${bookIcon(b, 44)}<div class="grow" style="min-width:0;flex:1">
+      this._marked = new Set(this._markable().filter((b) => this._marked.has(b.id)).map((b) => b.id)); // drop what is gone
+      const tick = (b) => this._lib.updating?.[b.id] ? `<span class="pick none"></span>`
+        : `<input type="checkbox" class="pick" data-mark="${esc(b.id)}" aria-label="Select ${esc(b.title)}" ${this._marked.has(b.id) ? "checked" : ""}>`;
+      el.innerHTML = `<div class="section-title">Your books</div><div id="markbar" class="bulk"></div><div class="card" style="padding:4px 14px">${books.map((b, i) => `
+        <div class="listrow">${tick(b)}<button class="hit" data-book="${i}" style="padding:12px 4px">${bookIcon(b, 44)}<div class="lt">
           <div class="t" style="white-space:normal;font-weight:500">${esc(b.title)}</div>
           ${b.description ? `<div class="sub">${esc(b.description)}</div>` : ""}${cont(b)}</div><div class="m" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${meta(b)}</div></button>${this._actions(b)}</div>`).join("")}</div>`;
     } else {
@@ -1404,6 +1472,11 @@ class KiwixPanel extends HTMLElement {
           <div class="m">${meta(b)}</div>${cont(b)}</div></button>${this._actions(b)}</div>`).join("")}</div>`;
     }
     el.querySelectorAll("[data-book]").forEach((b) => b.addEventListener("click", () => open(b.dataset.book)));
+    el.querySelectorAll("[data-mark]").forEach((c) => c.addEventListener("change", () => {
+      if (c.checked) this._marked.add(c.dataset.mark); else this._marked.delete(c.dataset.mark);
+      this._renderMarkBar(el);
+    }));
+    this._renderMarkBar(el);
     wireContinue(el);
     this._wireActions(el);
   }
