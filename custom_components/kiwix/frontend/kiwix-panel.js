@@ -303,10 +303,15 @@ const STYLE = `
   .sbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 760px; margin: 0 auto 6px; font-size: 13px; color: var(--secondary-text-color); }
   .sbar #stext { flex: 1 1 180px; }
   .sbar .seg button.word { width: auto; padding: 8px 14px; font: inherit; }
-  .sbar .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--divider-color); border-top-color: var(--primary-color); animation: kspin .8s linear infinite; }
   .sbar [hidden] { display: none; }
+  .dialog.searching { display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 20px); }
+  .searching h2 { display: flex; align-items: center; gap: 10px; }
+  .searching progress { width: 100%; height: 8px; accent-color: var(--primary-color); }
+  .searching #sr-q { overflow-wrap: anywhere; }
+  .searching #sr-hits { overflow: auto; min-height: 0; max-height: 45vh; }
+  .spin { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--divider-color); border-top-color: var(--primary-color); animation: kspin .8s linear infinite; }
   @keyframes kspin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .sbar .spin { animation-duration: 3s; } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
   .shelfbar { display: flex; align-items: center; gap: 12px; max-width: 760px; margin: 0 auto 6px; }
   .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 22px; overflow: hidden; flex: none; background: var(--card-background-color); }
   .seg button { background: none; border: 0; color: var(--secondary-text-color); padding: 9px 12px; cursor: pointer; display: inline-flex; }
@@ -466,7 +471,7 @@ class KiwixPanel extends HTMLElement {
         <button data-tab="library">Library</button>
         <button data-tab="get">Get content</button>
       </nav>
-      <main id="main"></main><div id="toast"></div><div id="dialog"></div>`;
+      <main id="main"></main><div id="toast"></div><div id="searching"></div><div id="dialog"></div>`;
     this.shadowRoot.querySelector("button.menu").addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
     this.shadowRoot.querySelectorAll("nav button").forEach((b) =>
@@ -1593,10 +1598,8 @@ class KiwixPanel extends HTMLElement {
         <div id="sbar" class="sbar">
           <div class="seg" role="group" aria-label="Search in">${[["titles", "Titles"], ["contents", "Contents"]].map(([id, label]) =>
             `<button class="word" data-within="${id}">${label}</button>`).join("")}</div>
-          <span class="spin" aria-hidden="true" hidden></span>
           <span id="stext" role="status"></span>
           <button class="btn" id="sgo" hidden>Search</button>
-          <button class="btn quiet" id="scancel" hidden>Cancel</button>
         </div>
         <div id="types" class="chips" aria-label="Kind of content"></div>
         <div id="shelf"></div>
@@ -1609,16 +1612,12 @@ class KiwixPanel extends HTMLElement {
       input.value = this._q;
       input.addEventListener("input", () => this._shelfType(input.value.trim()));
       input.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && this._run?.running) { e.preventDefault(); this._cancelSearch(); return; }
         if (e.key !== "Enter" || !input.value.trim()) return;
         e.preventDefault();
-        if (this._within === "contents" && !this._run) { this._startSearch(); return; }
-        this._openFirst = true; // titles: open the best match, as soon as there is one
-        if (!this._run) this._startSearch(); else this._openIfAsked();
+        this._startSearch();
       });
       this._view().querySelectorAll("[data-within]").forEach((b) => b.addEventListener("click", () => this._setWithin(b.dataset.within)));
       this._view().querySelector("#sgo").addEventListener("click", () => this._startSearch());
-      this._view().querySelector("#scancel").addEventListener("click", () => this._cancelSearch());
       this._view().addEventListener("keydown", (e) => {
         if (e.key === "/" && e.target !== input && !["INPUT", "TEXTAREA"].includes(e.target.tagName)) { e.preventDefault(); input.focus(); }
       });
@@ -1774,9 +1773,9 @@ class KiwixPanel extends HTMLElement {
     apply();
   }
 
-  /* Searching all the books. "Titles" (book names and page titles) runs as you type. "Contents" also reads inside
-   * the pages, which can take a long time over many books, so it starts only when asked. Either way the books are
-   * asked a few at a time, so progress shows, results can be opened as they arrive, and Cancel stops the rest. */
+  /* Searching all the books. Book names filter as you type. Page titles ("Titles") or the words inside pages
+   * ("Contents") are searched when asked, behind a pop-up that keeps everything else waiting until the search
+   * is done or cancelled. The books are asked a few at a time, so it can count them and Cancel can stop. */
   _bookHits() {
     const low = this._q.toLowerCase();
     return this._ofType().filter((b) => b.title.toLowerCase().includes(low) || b.file.toLowerCase().includes(low))
@@ -1784,14 +1783,13 @@ class KiwixPanel extends HTMLElement {
   }
 
   _shelfType(q) {
-    // A space typed at the end changes nothing: leave the results and the search under way alone.
+    // A space typed at the end changes nothing: leave the results alone.
     if (q && q === this._q && this._type === this._typedFor) return;
     this._typedFor = this._type;
     this._dropSearch();
     this._q = q;
     this._shelfHits = q ? this._bookHits() : null; // books named like this show at once
     this._renderShelf();
-    if (q && this._within === "titles") this._debounce = setTimeout(() => this._startSearch(), 300);
   }
 
   _setWithin(within) {
@@ -1805,30 +1803,27 @@ class KiwixPanel extends HTMLElement {
 
   // Forget the search altogether (the words changed, or we are leaving).
   _dropSearch() {
-    clearTimeout(this._debounce);
     if (this._run) this._run.stop = true;
     this._run = null;
-    this._openFirst = false;
+    this._closeSearching();
   }
 
   // Stop asking further books but keep what was found. The book being read right now is left to finish unseen.
   _cancelSearch() {
-    if (!this._run?.running) { clearTimeout(this._debounce); this._renderSearchBar(); return; }
+    if (!this._run?.running) return;
     Object.assign(this._run, { stop: true, running: false });
-    this._openFirst = false;
-    this._renderSearchBar();
+    this._closeSearching();
+    this._renderShelf();
   }
 
   async _startSearch() {
-    if (!this._q) return;
-    clearTimeout(this._debounce);
-    if (this._run) this._run.stop = true;
+    if (!this._q || this._run?.running) return;
     const contents = this._within === "contents";
     const ids = this._ofType().map((b) => b.id);
     const run = (this._run = { contents, total: ids.length, done: 0, found: [], running: true, stop: false });
     const query = this._q;
     this._shelfHits = this._bookHits();
-    this._renderShelf();
+    this._openSearching();
     const step = contents ? 1 : 5;
     for (let i = 0; i < ids.length && !run.stop; i += step) {
       const books = ids.slice(i, i + step);
@@ -1843,72 +1838,94 @@ class KiwixPanel extends HTMLElement {
       run.done += books.length;
       // added at the end while the search runs, so a row does not move away from under a finger
       hits.forEach((h, rank) => run.found.push({ ...h, rank }));
-      if (hits.length) {
-        this._shelfHits = [...this._bookHits(), ...run.found];
-        this._renderHits();
-        this._openIfAsked();
-      }
-      this._renderSearchBar();
+      if (hits.length) this._shelfHits = [...this._bookHits(), ...run.found];
+      this._renderSearching(hits.length > 0);
     }
     if (run.stop || this._run !== run) return;
     run.running = false;
     run.found.sort((a, b) => closeness(a.title, query) - closeness(b.title, query) || a.rank - b.rank);
     this._shelfHits = [...this._bookHits(), ...run.found];
-    this._renderHits();
-    this._renderSearchBar();
-    this._openIfAsked();
+    this._closeSearching(); // done: the pop-up goes, the results are on the page
+    this._renderShelf();
   }
 
-  _openIfAsked() {
-    const h = this._openFirst && this._shelfHits?.[0];
-    if (!h) return;
-    this._openFirst = false;
-    this._openHit(h);
+  _hitRows(list) {
+    return list.map((h, i) => {
+      const b = this._lib.books.find((x) => x.id === h.book);
+      return `<button class="hit" data-hit="${i}">${b ? bookIcon(b, 28) : ""}<span class="t">${esc(h.title)}</span><span class="badge plain">${esc(h.path === undefined ? "Book" : b?.title || h.book)}</span></button>`;
+    }).join("");
+  }
+
+  // The pop-up shown while a search runs. It covers the panel, so nothing else is started meanwhile.
+  _openSearching() {
+    const host = this.shadowRoot.querySelector("#searching");
+    host.innerHTML = `<div class="scrim"><div class="dialog searching" role="dialog" aria-modal="true" aria-labelledby="sr-t">
+      <h2 id="sr-t"><span class="spin" aria-hidden="true"></span>Searching ${this._run.contents ? "inside the pages" : "titles"}…</h2>
+      <div class="sub" id="sr-q">for “${esc(this._q)}”</div>
+      <progress id="sr-bar" max="${this._run.total}" value="0"></progress>
+      <div class="sub" id="sr-n" role="status"></div>
+      <div id="sr-hits"></div>
+      <div class="dlg-btns"><button class="btn" id="sr-cancel">Cancel</button></div></div></div>`;
+    host.querySelector("#sr-cancel").addEventListener("click", () => this._cancelSearch());
+    host.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); this._cancelSearch(); } };
+    this._renderSearching(true);
+    this._behind(true);
+    host.querySelector("#sr-cancel").focus();
+  }
+
+  // What the pop-up covers cannot be reached with the keyboard either.
+  _behind(off) {
+    this.shadowRoot.querySelectorAll("header, nav, main").forEach((el) => (el.inert = off));
+  }
+
+  _renderSearching(newHits) {
+    const host = this.shadowRoot.querySelector("#searching");
+    if (!host.firstChild) return;
+    const run = this._run, found = this._shelfHits?.length || 0;
+    host.querySelector("#sr-bar").value = run.done;
+    host.querySelector("#sr-n").textContent = `${run.done} of ${run.total} books · ${found} ${found === 1 ? "match" : "matches"}`;
+    if (!newHits) return; // the rows are left alone while nothing new arrives
+    const list = (this._shelfHits || []).slice(0, MAX_HITS), box = host.querySelector("#sr-hits");
+    box.innerHTML = this._hitRows(list);
+    box.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => this._openHit(list[a.dataset.hit])));
+  }
+
+  _closeSearching() {
+    const host = this.shadowRoot?.querySelector("#searching");
+    if (!host?.firstChild) return;
+    host.innerHTML = "";
+    this._behind(false);
   }
 
   _openHit(h) {
-    this._cancelSearch();
+    this._cancelSearch(); // also closes the pop-up
     this._openBook(this._lib.books.find((x) => x.id === h.book), h.path);
   }
 
-  // The line under the search box: the choice, what is going on, and the way to start or stop it.
+  // The line under the search box: what to search in, and how the last search ended.
   _renderSearchBar() {
     const bar = this._view()?.querySelector("#sbar");
     if (!bar) return;
     const run = this._run, contents = this._within === "contents";
-    const busy = !!run?.running;
-    const locked = busy && run.contents; // a long search is not restarted by accident: cancel it first
-    const input = this._view().querySelector("#sq");
-    input.readOnly = locked;
-    bar.querySelectorAll("[data-within]").forEach((b) => {
-      b.setAttribute("aria-pressed", String(b.dataset.within === this._within));
-      b.disabled = locked;
-    });
-    this._view().querySelectorAll("[data-type]").forEach((c) => (c.disabled = locked));
-    bar.querySelector(".spin").hidden = !busy;
-    bar.querySelector("#scancel").hidden = !busy;
-    bar.querySelector("#sgo").hidden = busy || !contents || !this._q || !!(run && !run.stop && !run.error); // done: nothing to run again
+    bar.querySelectorAll("[data-within]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.within === this._within)));
+    bar.querySelector("#sgo").hidden = !this._q || !!(run && !run.stop && !run.error); // done: nothing to run again
     const found = this._shelfHits?.length || 0;
     const matches = `${found} ${found === 1 ? "match" : "matches"}`;
     let text;
     if (!this._q) text = contents ? "Also searches the words inside pages. Slower." : "Book names and page titles.";
-    else if (busy) text = `Searching ${run.contents ? "inside the pages" : "titles"}: ${run.done} of ${run.total} books · ${matches}`;
+    else if (run?.running) text = "Searching…";
     else if (run?.stop) text = `Cancelled after ${run.done} of ${run.total} books · ${matches}`;
     else if (run?.error) text = `The search stopped after ${run.done} of ${run.total} books · ${matches}`;
     else if (run) text = found ? matches : "No matches in your books";
-    else text = contents ? "Press Search to look inside every book. This can take a while." : "";
+    else text = `Book names shown. Press Search to look ${contents ? "inside every book; this can take a while" : "through page titles"}.`;
     bar.querySelector("#stext").textContent = text;
   }
 
   _renderHits() {
     const el = this._view()?.querySelector("#shelf");
     if (!el || !this._q || this._tab !== "library" || this._reader) return;
-    const lib = this._lib;
     const list = (this._shelfHits || []).slice(0, MAX_HITS);
-    el.innerHTML = list.length ? `<div class="card" style="padding:8px">${list.map((h, i) => {
-      const b = lib.books.find((x) => x.id === h.book);
-      return `<button class="hit" data-hit="${i}">${b ? bookIcon(b, 28) : ""}<span class="t">${esc(h.title)}</span><span class="badge plain">${esc(h.path === undefined ? "Book" : b?.title || h.book)}</span></button>`;
-    }).join("")}</div>` : "";
+    el.innerHTML = list.length ? `<div class="card" style="padding:8px">${this._hitRows(list)}</div>` : "";
     el.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => this._openHit(list[a.dataset.hit])));
   }
 
