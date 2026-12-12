@@ -38,6 +38,8 @@ Your answers are remembered in that browser or app only.
 
 With scripts on, [StreetZim](https://github.com/jasontitus/streetzim) maps get a few changes. **Press and hold** (right-click on a computer) drops a pin with **Directions to here**. On a small screen the buttons are folded behind **☰** at the top right, and a tapped place opens as a panel along the bottom. These depend on how StreetZim builds its page, so a newer map may not show them.
 
+**Saved pins.** A dropped pin, or a place you searched for, shows its coordinates and **Save pin**. Give it a name and a note; it is kept in Home Assistant, so your phone and computer see the same list. The 📍 button on the map opens that list, to show one pin or all of them on the map, edit them or delete them. The map's scripts cannot read your list: they see only the pins you choose to show.
+
 ## Using it with a local AI
 
 Kiwix gives an AI assistant tools to search your books and read articles. The assistant itself comes from Home Assistant, and **local is the design**: this library exists to work when the internet is down.

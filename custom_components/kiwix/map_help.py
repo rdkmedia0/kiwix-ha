@@ -51,6 +51,7 @@ proto.addControl=function(){
 if(!done){done=true;var map=this;add.call(map,toggle,"top-right");pins(map)}
 return add.apply(this,arguments)};
 function pins(map){
+saving(map);
 var canvas=map.getCanvasContainer(),timer=null,start=null,began=0,last=0,swallow=0;
 function drop(lngLat){
 if(Date.now()-last<1000||typeof window.placeSearchPin!=="function")return;
@@ -80,5 +81,45 @@ began=last+1;swallow=Date.now()+700;e.preventDefault();setTimeout(show,50)},{pas
 window.addEventListener("click",function(e){
 if(Date.now()<swallow&&canvas.contains(e.target))e.stopImmediatePropagation()},true);
 map.on("contextmenu",function(e){stop();drop(e.lngLat)})}
+// Saved pins live in Home Assistant, out of this page's reach: it asks the panel to save one, and is handed only
+// the ones the person chooses to see.
+function saving(map){
+var panel=window.parent,plain=window._szPlacePopupDOM,shown=[];
+if(panel===window||typeof plain!=="function")return;
+function tell(m){m.kiwix=1;panel.postMessage(m,"*")}
+// the list of saved pins is the panel's: this button only asks for it to be opened
+map.addControl({onAdd:function(){
+var box=document.createElement("div");box.id="kx-pins";box.className="maplibregl-ctrl maplibregl-ctrl-group";
+var b=document.createElement("button");b.type="button";b.textContent="\\ud83d\\udccd";b.title="Saved pins";
+b.setAttribute("aria-label","Saved pins");b.style.cssText="width:44px;height:44px;font-size:20px";
+b.onclick=function(){tell({type:"pins-open"})};
+box.appendChild(b);return box},onRemove:function(){}},"top-left");
+function line(box,text){
+var d=document.createElement("div");d.textContent=text;d.style.cssText="font:13px sans-serif;margin:4px 0;overflow-wrap:anywhere";
+box.insertBefore(d,box.querySelector(".pin-directions"));return d}
+function coords(lat,lon){return Number(lat).toFixed(5)+", "+Number(lon).toFixed(5)}
+window._szPlacePopupDOM=function(lat,lon,name){
+var box=plain.apply(this,arguments);
+line(box,coords(lat,lon)).style.userSelect="text";
+var b=document.createElement("button");b.type="button";b.textContent="Save pin";
+b.style.cssText="display:block;width:100%;min-height:40px;margin:6px 0;border:1px solid #2563eb;border-radius:6px;background:transparent;color:#2563eb;font-weight:600;cursor:pointer";
+b.onclick=function(){tell({type:"pin-save",lat:lat,lon:lon,name:name==="Dropped pin"?"":String(name||"")})};
+box.insertBefore(b,box.querySelector(".pin-directions"));
+return box};
+window.addEventListener("message",function(e){
+var m=e.data;
+if(e.source!==panel||!m||m.kiwix!==1||m.type!=="show-pins")return;
+shown.forEach(function(x){x.remove()});
+var bounds=new gl.LngLatBounds();
+shown=m.pins.map(function(p){
+var box=plain(p.lat,p.lon,p.name);
+if(p.note)line(box,p.note);
+line(box,coords(p.lat,p.lon)).style.userSelect="text";
+var popup=new gl.Popup({offset:28,maxWidth:"320px",closeOnClick:false}).setDOMContent(box);
+bounds.extend([p.lon,p.lat]);
+return new gl.Marker({color:"#2563eb"}).setLngLat([p.lon,p.lat]).setPopup(popup).addTo(map)});
+document.querySelectorAll(".maplibregl-popup-close-button").forEach(function(b){b.click()});
+if(shown.length===1){map.jumpTo({center:[m.pins[0].lon,m.pins[0].lat],zoom:Math.max(map.getZoom(),14)});shown[0].togglePopup()}
+else if(shown.length)map.fitBounds(bounds,{padding:60,maxZoom:14,animate:false})})}
 });
 })();</script>"""

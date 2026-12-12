@@ -73,6 +73,7 @@ const saveFile = (name, type, content) => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
 const MAX_PICKED = 1000; // the server takes no more in one go
+const fmtCoords = (p) => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
 const MAX_HITS = 100; // search results drawn
 const POPUP_HITS = 3; // and in the pop-up, while the search runs
 /** 0 = the title is the query, 1 = "query (something)", 2 = starts with it, 3 = contains it, 4 = other (as the server ranks). */
@@ -309,6 +310,14 @@ const STYLE = `
   .sbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 760px; margin: 0 auto 6px; font-size: 13px; color: var(--secondary-text-color); }
   .sbar #stext { flex: 1 1 180px; }
   .sbar [hidden] { display: none; }
+  .pinfield { display: block; margin: 0 0 10px; font-size: 13px; color: var(--secondary-text-color); }
+  .pinfield input, .pinfield textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px;
+    border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); resize: vertical; }
+  .dialog.pinlist { display: flex; flex-direction: column; max-height: calc(100% - 20px); }
+  .pinrows { overflow: auto; min-height: 0; }
+  .pinrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--divider-color); }
+  .pinrow .t { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  .pinrow .iconbtn { margin-left: auto; }
   .dialog.searching { display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 20px); }
   .searching h2 { display: flex; align-items: center; gap: 10px; }
   .searching progress { width: 100%; height: 8px; accent-color: var(--primary-color); }
@@ -2079,7 +2088,11 @@ class KiwixPanel extends HTMLElement {
   async _onMessage(e) {
     const r = this._reader, m = e.data;
     if (!r?.scripts || !r.frame || e.source !== r.frame.contentWindow || m?.kiwix !== 1) return; // only the frame we are reading
-    if (m.type === "page" && typeof m.path === "string") {
+    if (m.type === "pins-open") { // the map's pin button
+      if (!this._asking) this._showPins();
+    } else if (m.type === "pin-save") {
+      this._savePin(m);
+    } else if (m.type === "page" && typeof m.path === "string") {
       const rel = this._relPath(m.path, r.book.id);
       if (rel != null) this._record(rel, String(m.title || "").slice(0, 200));
     } else if (m.type === "key") {
@@ -2094,6 +2107,85 @@ class KiwixPanel extends HTMLElement {
       const ok = await this._confirm({ title: "Open this link in a new tab?", body: `<p><code>${esc(url.slice(0, 300))}</code></p>`, ok: "Open" });
       if (ok) window.open(url, "_blank", "noopener,noreferrer");
     }
+  }
+
+  /* ---------- Saved pins ----------
+   * Kept in Home Assistant. A map's scripts never see the list: they get the pins chosen here, and a pin they ask to
+   * have saved goes in only after the person confirms it. */
+  // Name and note for a new or saved pin. Saves on "Save"; returns whether it did.
+  _editPin(pin) {
+    return new Promise((resolve) => {
+      const host = this.shadowRoot.querySelector("#dialog");
+      host.innerHTML = `<div class="scrim"><form class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+        <h2 id="dlg-t">${pin.id ? "Edit pin" : "Save pin"}</h2>
+        <label class="pinfield">Name<input id="pn" maxlength="80" required autocomplete="off" value="${esc(pin.name)}"></label>
+        <label class="pinfield">Note (optional)<textarea id="pt" maxlength="500" rows="3">${esc(pin.note || "")}</textarea></label>
+        <div class="sub">${esc(fmtCoords(pin))}</div>
+        <div class="dlg-btns"><button type="button" class="btn quiet" id="dlg-no">Cancel</button><button class="btn" id="dlg-yes">Save</button></div></form></div>`;
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+      const done = (value) => { host.innerHTML = ""; this.shadowRoot.removeEventListener("keydown", onKey, true); resolve(value); };
+      this.shadowRoot.addEventListener("keydown", onKey, true);
+      host.querySelector("#dlg-no").addEventListener("click", () => done(false));
+      host.querySelector("form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await this._ws({ type: "kiwix/pin_save", name: host.querySelector("#pn").value, note: host.querySelector("#pt").value,
+            lat: pin.lat, lon: pin.lon, ...(pin.id ? { pin: pin.id } : {}) });
+          this._toast("Pin saved");
+          done(true);
+        } catch (err) { this._toast(err.message, true); }
+      });
+      host.querySelector("#pn").focus();
+    });
+  }
+
+  // The map asks for a pin to be saved.
+  async _savePin(m) {
+    const { lat, lon } = m;
+    if (this._asking || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    this._asking = true;
+    try { await this._editPin({ lat, lon, name: String(m.name || "").slice(0, 80) }); }
+    finally { this._asking = false; }
+  }
+
+  _sendPins(list) {
+    this._reader?.frame?.contentWindow?.postMessage({ kiwix: 1, type: "show-pins",
+      pins: list.map(({ name, note, lat, lon }) => ({ name, note, lat, lon })) }, "*"); // a walled-off page has no origin to name
+  }
+
+  async _showPins() {
+    let list;
+    try { list = (await this._ws({ type: "kiwix/pins" })).pins; }
+    catch (err) { this._toast(err.message, true); return; }
+    list.sort((a, b) => a.name.localeCompare(b.name));
+    const host = this.shadowRoot.querySelector("#dialog");
+    host.innerHTML = `<div class="scrim"><div class="dialog pinlist" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+      <h2 id="dlg-t">Saved pins</h2>
+      ${list.length ? `<div class="pinrows">${list.map((p, i) => `<div class="pinrow">
+          <div class="t"><b>${esc(p.name)}</b>${p.note ? `<div>${esc(p.note)}</div>` : ""}<div class="sub">${esc(fmtCoords(p))}</div></div>
+          <button class="btn" data-pin="show" data-i="${i}">Show</button><button class="btn quiet" data-pin="edit" data-i="${i}">Edit</button>
+          <button class="iconbtn" data-pin="del" data-i="${i}" title="Delete" aria-label="Delete ${esc(p.name)}">${icon("delete", 20)}</button></div>`).join("")}</div>
+        <div class="sub">Showing a pin lets this map's scripts see it.</div>`
+      : `<p>No pins yet. Press and hold the map (right-click on a computer), then <b>Save pin</b>.</p>`}
+      <div class="dlg-btns">${list.length > 1 ? `<button class="btn quiet" data-pin="all">Show all on map</button>` : ""}<button class="btn quiet" data-pin="close">Close</button></div></div></div>`;
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    const close = () => { host.innerHTML = ""; this.shadowRoot.removeEventListener("keydown", onKey, true); };
+    this.shadowRoot.addEventListener("keydown", onKey, true);
+    host.querySelector(".scrim").addEventListener("click", (e) => { if (e.target === e.currentTarget) close(); });
+    host.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", async () => {
+      const what = b.dataset.pin, p = list[b.dataset.i];
+      close();
+      if (what === "show") this._sendPins([p]);
+      else if (what === "all") this._sendPins(list);
+      else if (what === "edit") { await this._editPin(p); this._showPins(); }
+      else if (what === "del") {
+        if (await this._confirm({ title: `Delete the pin “${p.name}”?`, body: `<p>${esc(fmtCoords(p))}</p>`, ok: "Delete", danger: true })) {
+          try { await this._ws({ type: "kiwix/pin_delete", pin: p.id }); } catch (err) { this._toast(err.message, true); }
+        }
+        this._showPins();
+      }
+    }));
+    host.querySelector('[data-pin="close"]').focus();
   }
 
   _pageUrl(bookId, path) {
