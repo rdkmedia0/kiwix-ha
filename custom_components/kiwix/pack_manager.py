@@ -1,4 +1,4 @@
-"""Starter packs: plan against the library and the Kiwix catalog, then download one book at a time.
+"""Starter packs and picked lists: plan against the library, then download one book at a time.
 
 The queue is saved, so a Home Assistant restart in the middle of a large pack carries on (a
 partly downloaded book resumes where it stopped). Because the plan is made again on resume,
@@ -11,7 +11,7 @@ import asyncio
 import logging
 import os
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,16 @@ _LOGGER = logging.getLogger(__name__)
 _CACHE = f"{DOMAIN}_catalog_cache"
 _CACHE_SECONDS = 600
 RESUME_DELAY = 20  # seconds after setup, so Home Assistant has finished starting
+MAX_PICKED = 1000
+
+
+@dataclass
+class QueueItem:
+    file: str
+    url: str
+    title: str
+    size_bytes: int = 0
+    picked: bool = False  # chosen by hand in the catalog, not part of a pack
 
 
 def installed_identities(books: list[Book]) -> list[Installed]:
@@ -125,7 +135,18 @@ def _store(hass: HomeAssistant) -> Store:
 
 def _fire(hass: HomeAssistant, data) -> None:
     if data.pack:
+        data.pack["waiting"] = [item.file for item in data.pack_queue[data.pack["index"] :]]
         hass.bus.async_fire(EVENT_PACK_PROGRESS, dict(data.pack))
+
+
+def _start_queue(hass: HomeAssistant, entry: KiwixConfigEntry, pack_ids: list[str], items: list[QueueItem]) -> None:
+    data = entry.runtime_data
+    data.pack_queue = items
+    data.pack = {
+        "packs": pack_ids, "total": len(items), "index": 0, "done": 0, "failed": [], "current": "", "title": "",
+        "waiting": [item.file for item in items],
+    }
+    data.pack_task = entry.async_create_background_task(hass, _run_pack(hass, entry), "kiwix download list")
 
 
 async def start_pack(
@@ -139,8 +160,9 @@ async def start_pack(
 ) -> dict[str, Any]:
     entry = get_entry(hass)
     data = entry.runtime_data
+    busy = "A download list is already running. Wait for it or stop it first."
     if data.pack:
-        raise ServiceValidationError("A pack download is already running")
+        raise ServiceValidationError(busy)
     options, rows, summary = await build_plan(hass, pack_ids, region, include, language, pictures, also_english)
     chosen = [r for r in rows if r.selected and r.offer]
     if not chosen:
@@ -152,27 +174,84 @@ async def start_pack(
             f"and {(summary['free_bytes'] or 0) / 1e9:.1f} GB is free in {data.sources[0]}."
         )
     await _store(hass).async_save({"packs": pack_ids, "include": list(include or []), **options})
-    data.pack = {"packs": pack_ids, "total": len(chosen), "index": 0, "done": 0, "failed": [], "current": "", "title": ""}
-    data.pack_task = entry.async_create_background_task(hass, _run_pack(hass, entry, chosen), "kiwix pack download")
+    if data.pack:  # picked books were queued while this was being planned
+        raise ServiceValidationError(busy)
+    _start_queue(hass, entry, pack_ids, [QueueItem(r.offer.file, r.offer.url, r.title, r.offer.size_bytes) for r in chosen])
     return {"started": True, "books": len(chosen), "bytes": summary["bytes"], **options}
 
 
-async def _run_pack(hass: HomeAssistant, entry: KiwixConfigEntry, chosen: list[Row]) -> None:
+async def start_many(hass: HomeAssistant, books: list[dict[str, Any]]) -> dict[str, Any]:
+    """Download books picked from the catalog, one at a time. Adds to the list already running, if there is one."""
+    entry = get_entry(hass)
+    data = entry.runtime_data
+    wanted: list[QueueItem] = []
+    for book in books:
+        try:
+            file = filename_from_url(book["url"])
+        except DownloadError as err:
+            raise ServiceValidationError(f"{book['url']}: {err}") from err
+        wanted.append(QueueItem(file, book["url"], book.get("title") or file, book.get("size_bytes") or 0, picked=True))
+    installed = {Path(b.path).name for b in await data.backend.async_list_books()}
+    free = await hass.async_add_executor_job(_disk_free, data.sources[0])
+
+    # no await from here until the list is updated, so it cannot finish or change underneath
+    running = data.pack is not None
+    ahead = data.pack_queue[max(data.pack["index"] - 1, 0) :] if running else []
+    skip = installed | set(data.downloads) | {item.file for item in ahead}
+    items: list[QueueItem] = []
+    for item in wanted:
+        if item.file not in skip:
+            skip.add(item.file)
+            items.append(item)
+    if not items:
+        return {"started": False, "added": 0, "reason": "Those books are already in your library or on the way."}
+    needed = sum(item.size_bytes for item in [*ahead, *items])
+    if free is not None and needed + FREE_SPACE_MARGIN > free:
+        raise ServiceValidationError(
+            f"Not enough free space: this needs about {needed / 1e9:.1f} GB plus a safety margin, "
+            f"and {free / 1e9:.1f} GB is free in {data.sources[0]}."
+        )
+    if running:
+        data.pack_queue.extend(items)
+        data.pack["total"] += len(items)
+        _fire(hass, data)
+    else:
+        _start_queue(hass, entry, [], items)
+    await _save_picked(hass, data)
+    return {"started": True, "added": len(items), "bytes": sum(item.size_bytes for item in items)}
+
+
+async def _save_picked(hass: HomeAssistant, data) -> None:
+    """Keep the picked books beside any pack choice, so a restart carries on with them too."""
+    saved = await _store(hass).async_load() or {}
+    if data.pack is None:  # already finished
+        return
+    saved["urls"] = [
+        {"url": i.url, "title": i.title, "size_bytes": i.size_bytes}
+        for i in data.pack_queue[max(data.pack["index"] - 1, 0) :]
+        if i.picked
+    ]
+    await _store(hass).async_save(saved)
+
+
+async def _run_pack(hass: HomeAssistant, entry: KiwixConfigEntry) -> None:
     data = entry.runtime_data
     folder = data.sources[0]
     ok = 0
     failed: list[str] = []
     finished = False
+    index = 0
     try:
-        for index, row in enumerate(chosen, start=1):
-            assert row.offer is not None
-            name = row.offer.file
-            data.pack.update(index=index, current=name, title=row.title)
+        while index < len(data.pack_queue):  # the list can grow while it runs
+            item = data.pack_queue[index]
+            index += 1
+            name = item.file
+            data.pack.update(index=index, current=name, title=item.title)
             _fire(hass, data)
             if name in data.downloads:  # something else is already fetching this file
                 continue
             data.downloads[name] = {"bytes": 0, "total": 0}
-            if await _run_download(hass, data, row.offer.url, name, folder, quiet=True):
+            if await _run_download(hass, data, item.url, name, folder, quiet=True):
                 ok += 1
             else:
                 failed.append(name)
@@ -190,16 +269,19 @@ async def _run_pack(hass: HomeAssistant, entry: KiwixConfigEntry, chosen: list[R
             data.downloads.pop(data.pack["current"], None)
             if data.pack.get("cancelled") and data.queue:
                 data.queue.remove(data.pack["current"])
+        total, picked = len(data.pack_queue), any(i.picked for i in data.pack_queue)
         data.pack = None
         data.pack_task = None
+        data.pack_queue = []
         if finished:
             await _store(hass).async_remove()
     hass.bus.async_fire(EVENT_PACK_FINISHED, {"ok": ok, "failed": failed, "cancelled": False})
-    message = f"{ok} of {len(chosen)} books downloaded."
+    message = f"{ok} of {total} books downloaded."
     if failed:
-        message += " Not downloaded: " + ", ".join(failed) + ". Start the pack again to retry; finished books are skipped."
+        message += " Not downloaded: " + ", ".join(failed) + ". Retry them in the Kiwix panel; finished books are skipped."
     persistent_notification.async_create(
-        hass, message, title="Kiwix starter pack finished", notification_id="kiwix_pack"
+        hass, message, title="Kiwix downloads finished" if picked else "Kiwix starter pack finished",
+        notification_id="kiwix_pack",
     )
 
 
@@ -213,19 +295,25 @@ async def cancel_pack(hass: HomeAssistant) -> bool:
 
 
 async def resume_pack(hass: HomeAssistant, entry: KiwixConfigEntry) -> None:
-    """After a restart, carry on with a pack that was interrupted."""
+    """After a restart, carry on with a pack or a picked list that was interrupted."""
     saved = await _store(hass).async_load()
     if not saved:
         return
     await asyncio.sleep(RESUME_DELAY)
     try:
-        result = await start_pack(
-            hass, saved["packs"], saved.get("region"), saved.get("include"),
-            saved.get("language"), saved.get("pictures", False), saved.get("also_english", False),
-        )
-        _LOGGER.info("Resuming the interrupted pack download: %s", result)
+        if saved.get("packs"):
+            result = await start_pack(
+                hass, saved["packs"], saved.get("region"), saved.get("include"),
+                saved.get("language"), saved.get("pictures", False), saved.get("also_english", False),
+            )
+            _LOGGER.info("Resuming the interrupted pack download: %s", result)
     except (HomeAssistantError, ServiceValidationError) as err:
         _LOGGER.warning("Could not resume the interrupted pack download (%s). Start it again from the panel.", err)
+    try:
+        if saved.get("urls"):
+            _LOGGER.info("Resuming the interrupted download list: %s", await start_many(hass, saved["urls"]))
+    except (HomeAssistantError, ServiceValidationError) as err:
+        _LOGGER.warning("Could not resume the interrupted download list (%s). Pick the books again.", err)
 
 
 async def url_check(hass: HomeAssistant, url: str, folder: str | None = None) -> dict[str, Any]:

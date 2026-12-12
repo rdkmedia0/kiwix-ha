@@ -38,7 +38,8 @@ class KiwixData:
     sources: list[str]
     downloads: dict[str, dict[str, Any]] = field(default_factory=dict)  # file -> {bytes, total, retry?, phase?}
     updating: dict[str, dict[str, str]] = field(default_factory=dict)  # book id -> {file, from, to} (see updates.py)
-    pack: dict[str, Any] | None = None  # the pack download in progress, if any (see pack_manager.py)
+    pack: dict[str, Any] | None = None  # the one-at-a-time download list in progress, if any (see pack_manager.py)
+    pack_queue: list[Any] = field(default_factory=list)  # its books, in order
     pack_task: Any = None
     queue: DownloadQueue | None = None  # unfinished downloads, kept across restarts (see download_queue.py)
 

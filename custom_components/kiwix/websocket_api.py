@@ -27,6 +27,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
         ws_voice, ws_voice_install, ws_catalog_filters, ws_documents, ws_retry_download, ws_dismiss_download,
+        ws_download_many,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -113,6 +114,28 @@ def ws_download(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         return manager.start_download(hass, msg["url"], msg.get("folder"))
 
     _run(hass, connection, msg, run())
+
+
+_PICKED = vol.Schema(
+    {
+        vol.Required("url"): vol.All(str, vol.Length(max=2000)),
+        vol.Optional("title"): vol.All(str, vol.Length(max=300)),
+        vol.Optional("size_bytes"): vol.All(int, vol.Range(min=0)),
+    }
+)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "kiwix/download_many",
+        vol.Required("books"): vol.All([_PICKED], vol.Length(min=1, max=pack_manager.MAX_PICKED)),
+    }
+)
+@callback
+def ws_download_many(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Download several books from the catalog, one at a time."""
+    _run(hass, connection, msg, pack_manager.start_many(hass, msg["books"]))
 
 
 @websocket_api.require_admin

@@ -47,6 +47,30 @@ const PHASES = { part: "Checking the part already downloaded…", adding: "Downl
 const progressText = (p) =>
   PHASES[p?.phase] || (p?.retry ? `Connection lost. Trying again (${p.retry} of 2)…` : p?.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…");
 const POLL_MS = 5000;
+// The same list for a spreadsheet. Titles come from the books themselves, so none may start a formula.
+const csvCell = (v) => {
+  let t = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+const libraryCsv = (books) => {
+  const sorted = [...books].sort((a, b) => a.file.localeCompare(b.file));
+  const sum = (key) => sorted.reduce((n, b) => n + (b[key] || 0), 0);
+  const rows = [
+    ["File name", "Book", "Size", "Size (bytes)", "Articles", "Folder"],
+    ...sorted.map((b) => [b.file, b.title, fmtBytes(b.size_bytes), b.size_bytes, b.articles || "", b.folder]),
+    [`Total: ${sorted.length} ${sorted.length === 1 ? "file" : "files"}`, "", sum("size_bytes") ? fmtBytes(sum("size_bytes")) : "0 MB", sum("size_bytes"), sum("articles") || "", ""],
+  ];
+  return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+};
+const saveFile = (name, type, content) => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], { type }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+const MAX_PICKED = 1000; // the server takes no more in one go
 // The installed books as plain text: file name and size, then the total.
 const libraryText = (books) => {
   const sorted = [...books].sort((a, b) => a.folder.localeCompare(b.folder) || a.file.localeCompare(b.file));
@@ -199,6 +223,11 @@ const STYLE = `
   .chip.on { background: color-mix(in srgb, var(--primary-color) 16%, transparent); border-color: var(--primary-color); color: var(--primary-color); }
   details.card summary { cursor: pointer; font-weight: 500; }
   .passage { padding: 10px 0; border-top: 1px solid var(--divider-color); font-size: 14px; line-height: 1.5; }
+  .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 4px 10px; font-size: 14px; }
+  .bulk .spacer { flex: 1; }
+  .pick { flex: none; align-self: center; width: 18px; height: 18px; cursor: pointer; }
+  .pick.none { visibility: hidden; }
+  .listrun { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .count { color: var(--secondary-text-color); font-size: 13px; margin: 4px 4px 8px; }
   .packhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   .packhead select, #linkfolder { padding: 9px 12px; font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
@@ -328,6 +357,7 @@ class KiwixPanel extends HTMLElement {
     this._lib = null;
     this._catalog = null; // null = not searched yet
     this._busy = {};
+    this._picked = new Map(); // file -> catalog result, ticked for "Download selected"
     this._shelfHits = null;
     this._reader = null; // {book, url} while a book is open
     try { this._mode = localStorage.getItem("kiwix.shelfMode") || "grid"; } catch { this._mode = "grid"; }
@@ -446,7 +476,8 @@ class KiwixPanel extends HTMLElement {
     const d = e.data;
     if (e.event_type === "kiwix_pack_progress") {
       if (this._lib) this._lib.pack = d;
-      this._renderPacks();
+      if (this._reader) return;
+      this._render();
       return;
     }
     if (e.event_type === "kiwix_pack_finished") {
@@ -642,10 +673,11 @@ class KiwixPanel extends HTMLElement {
       ...Object.entries(lib.downloads).filter(([f]) => !updatingFiles.has(f)).map(([f, p]) => row(f, f, p)),
     ];
     const failed = Object.entries(lib.failed || {}).filter(([f]) => !lib.downloads[f]);
-    el.innerHTML = (rows.length ? `<div class="card"><h2>In progress</h2>${rows.join("")}</div>` : "") +
+    el.innerHTML = this._listRunHtml() + (rows.length ? `<div class="card"><h2>In progress</h2>${rows.join("")}</div>` : "") +
       (failed.length ? `<div class="card"><h2>Downloads that did not finish</h2>${failed.map(([f, q], i) =>
         `<div class="item"><div class="body"><div class="t">${esc(f)}</div><div class="warn">${esc(q.error)}</div></div>
           <div class="act"><button class="btn" data-retry="${i}">Retry</button> <button class="btn quiet" data-drop="${i}">Remove</button></div></div>`).join("")}</div>` : "");
+    el.querySelector("[data-stoplist]")?.addEventListener("click", () => this._cancelPack());
     el.querySelectorAll("[data-retry]").forEach((b) => b.addEventListener("click", () => this._retryDownload(failed[b.dataset.retry][0])));
     el.querySelectorAll("[data-drop]").forEach((b) => b.addEventListener("click", () => this._dropDownload(failed[b.dataset.drop][0])));
   }
@@ -679,9 +711,23 @@ class KiwixPanel extends HTMLElement {
     el.innerHTML = `<div class="card"><h2>Storage</h2>
       ${lib.sources.map((s) => `<div class="item"><div class="body"><div class="t">${esc(s.path)}</div>
         <div class="m ${s.available ? "" : "err"}">${s.available ? `${fmtBytes(s.free_bytes)} free` : "Not available (unplugged or unmounted?)"}</div></div></div>`).join("")}
-      <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div>
-      ${lib.books.length ? `<div style="margin-top:10px"><button class="btn quiet" id="astext">List as text</button></div>` : ""}</div>`;
+      <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div></div>`;
+    this._renderExports();
+  }
+
+  // Above the shelf, so a long library does not have to be scrolled through to reach them.
+  _renderExports() {
+    const el = this._view()?.querySelector("#exports");
+    if (!el || !this._lib) return;
+    el.innerHTML = this._lib.books.length
+      ? `<span class="spacer"></span><button class="btn quiet" id="astext">List as text</button><button class="btn quiet" id="ascsv">Export CSV</button>` : "";
     el.querySelector("#astext")?.addEventListener("click", () => this._showTextList());
+    el.querySelector("#ascsv")?.addEventListener("click", () => this._exportCsv());
+  }
+
+  _exportCsv() {
+    // the leading mark makes Excel read it as UTF-8, for titles in other alphabets
+    saveFile("kiwix-library.csv", "text/csv;charset=utf-8", "\ufeff" + libraryCsv(this._lib.books));
   }
 
   _showTextList() {
@@ -690,8 +736,8 @@ class KiwixPanel extends HTMLElement {
     el.innerHTML = `<div class="scrim"><div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="dtitle">
       <h2 id="dtitle">Installed books</h2>
       <textarea class="textlist" readonly wrap="off" aria-label="Installed books with file sizes" rows="${Math.min(18, text.split("\n").length + 1)}">${esc(text)}</textarea>
-      <div class="dlg-btns"><button class="btn quiet" data-a="close">Close</button>
-        <button class="btn quiet" data-a="save">Save as file</button><button class="btn" data-a="copy">Copy</button></div></div></div>`;
+      <div class="dlg-btns"><button class="btn quiet" data-a="close">Close</button><button class="btn quiet" data-a="csv">Export CSV</button>
+        <button class="btn quiet" data-a="save">Save text</button><button class="btn" data-a="copy">Copy all</button></div></div></div>`;
     const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
     const close = () => { el.innerHTML = ""; this.shadowRoot.removeEventListener("keydown", onKey, true); };
     this.shadowRoot.addEventListener("keydown", onKey, true);
@@ -702,17 +748,14 @@ class KiwixPanel extends HTMLElement {
         await navigator.clipboard.writeText(text);
         this._toast("List copied");
       } catch {
-        area.select(); // no clipboard here: leave it selected for the person to copy
-        this._toast("Press Ctrl+C to copy the selected list", true);
+        area.select(); // no clipboard API here (some app views): try the old way, else leave it selected
+        if (document.execCommand("copy")) this._toast("List copied");
+        else this._toast("Press Ctrl+C to copy the selected list", true);
       }
     });
-    el.querySelector('[data-a="save"]').addEventListener("click", () => {
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob([text + "\n"], { type: "text/plain" }));
-      link.download = "kiwix-library.txt";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    });
+    area.addEventListener("focus", () => area.select());
+    el.querySelector('[data-a="csv"]').addEventListener("click", () => this._exportCsv());
+    el.querySelector('[data-a="save"]').addEventListener("click", () => saveFile("kiwix-library.txt", "text/plain", text + "\n"));
     el.querySelector(".scrim").addEventListener("click", (e) => { if (e.target === e.currentTarget) close(); });
     el.querySelector('[data-a="copy"]').focus();
   }
@@ -821,7 +864,7 @@ class KiwixPanel extends HTMLElement {
   }
 
   /** Load the first page (reset) or the next one of the catalog for the current server-side filters. */
-  async _loadCatalog(reset) {
+  async _loadCatalog(reset, pageSize = 30) {
     const f = this._f;
     const seq = (this._catSeq = (this._catSeq || 0) + 1);
     const prev = reset ? [] : this._catalog?.results || [];
@@ -830,7 +873,7 @@ class KiwixPanel extends HTMLElement {
     try {
       const res = await this._ws({
         type: "kiwix/catalog", query: f.q || undefined, language: f.language || undefined, category: f.category || undefined,
-        count: 30, start: prev.length,
+        count: pageSize, start: prev.length,
       });
       if (seq !== this._catSeq) return; // a newer search replaced this one
       this._catalog = { results: [...prev, ...res.results], total: res.total, byFile: res.by_file, note: res.note };
@@ -839,6 +882,56 @@ class KiwixPanel extends HTMLElement {
       this._catalog = { error: err.message, results: prev, total: 0 };
     }
     this._renderCatalogResults();
+    return !this._catalog.error;
+  }
+
+  // Every page of the current search. False if it failed or the search changed meanwhile.
+  async _showAll() {
+    while (this._catalog && !this._catalog.error && this._catalog.results.length < this._catalog.total) {
+      const before = this._catalog.results.length;
+      if (!(await this._loadCatalog(false, 100))) return false;
+      if (this._catalog.results.length === before) break;
+    }
+    return !!this._catalog && !this._catalog.error;
+  }
+
+  // Can this result be ticked: not on the shelf, not downloading, not already in the list.
+  _canPick(r) {
+    return !r.installed && !this._busy[r.file] && !this._lib?.downloads?.[r.file] && !this._lib?.pack?.waiting?.includes(r.file);
+  }
+
+  async _downloadAll() {
+    if (!(await this._showAll())) return;
+    await this._downloadMany(this._visibleResults().filter((r) => this._canPick(r)));
+  }
+
+  async _downloadMany(books) {
+    if (!books.length) { this._toast("Nothing left to download here"); return; }
+    if (books.length > MAX_PICKED) {
+      this._toast(`That is ${books.length} books. Narrow the search: at most ${MAX_PICKED} at a time.`, true);
+      return;
+    }
+    const bytes = books.reduce((sum, r) => sum + r.size_mb * 1e6, 0);
+    const free = this._lib?.sources?.[0]?.free_bytes;
+    const short = free != null && bytes + FREE_SPACE_MARGIN > free;
+    const ok = await this._confirm({
+      title: `Download ${books.length} ${books.length === 1 ? "book" : "books"}?`,
+      body: `<p>About <b>${fmtBytes(bytes)}</b> in all${free != null ? `; ${fmtBytes(free)} is free` : ""}.</p>
+             <p>They download one at a time and carry on after a restart. You can stop the list at any point.</p>`,
+      ok: "Download",
+      warn: short ? "Not enough free space for all of these. Pick fewer or smaller books." : "",
+      disabled: short,
+    });
+    if (!ok) return;
+    try {
+      const res = await this._ws({
+        type: "kiwix/download_many",
+        books: books.map((r) => ({ url: r.url, title: r.title.slice(0, 300), size_bytes: Math.round(r.size_mb * 1e6) })),
+      });
+      this._toast(res.started ? `${res.added} ${res.added === 1 ? "book" : "books"} added to the download list` : res.reason);
+      books.forEach((r) => this._picked.delete(r.file));
+    } catch (err) { this._toast(err.message, true); }
+    await this._loadLibrary();
   }
 
   _visibleResults() {
@@ -870,6 +963,8 @@ class KiwixPanel extends HTMLElement {
     const more = c.results.length < c.total;
     el.innerHTML = `<div class="count">${c.total} ${c.total === 1 ? "book matches" : "books match"}${hidden ? ` · ${hidden} hidden by your picture or size filter` : ""}${this._f.sort !== "best" ? " · sorted among the books loaded so far" : ""}</div>
       ${c.note ? `<div class="warn">${esc(c.note)} An older file can be downloaded with <b>From a link</b> if you have its address.</div>` : ""}
+      ${this._listRunHtml()}
+      ${this._bulkHtml(list, more)}
       <div class="card">${list.map((r, i) => {
       const need = r.size_mb * 1e6 + FREE_SPACE_MARGIN;
       const tooBig = free != null && need > free;
@@ -878,8 +973,12 @@ class KiwixPanel extends HTMLElement {
       let action;
       if (r.installed) action = `<span class="badge ok">${icon("check", 14)}Installed</span>`;
       else if (p) action = `<span class="pct" data-pct="${esc(r.file)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span>`;
+      else if (this._lib?.pack?.waiting?.includes(r.file)) action = `<span class="badge">Queued</span>`;
       else action = `<button class="btn" data-dl="${i}" ${tooBig ? "disabled" : ""}>${icon("download", 18)}${this._lib?.failed?.[r.file] ? "Retry" : "Download"}</button>`;
-      return `<div class="item">${tile(r.title, 48)}<div class="body">
+      const pick = this._canPick(r)
+        ? `<input type="checkbox" class="pick" data-pick="${i}" aria-label="Select ${esc(r.title)}" ${this._picked.has(r.file) ? "checked" : ""}>`
+        : `<span class="pick none"></span>`;
+      return `<div class="item">${pick}${tile(r.title, 48)}<div class="body">
           <div class="t">${esc(r.title)}</div>
           <div class="d">${esc(r.summary)}</div>
           <div class="m">${r.language ? `<span class="badge plain">${esc(langName(r.language))}</span>` : ""}${fl ? `<span class="badge">${esc(fl)}</span>` : ""}${r.pictures === false && fl !== FLAVOURS.nopic ? `<span class="badge plain">No pictures</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span>${r.articles ? `<span>${r.articles.toLocaleString()} articles</span>` : ""}<span>updated ${esc(r.updated)}</span></div>
@@ -893,6 +992,36 @@ class KiwixPanel extends HTMLElement {
       ${more ? `<div style="text-align:center;margin:14px 0"><button class="btn quiet" id="more" ${c.more ? "disabled" : ""}>${c.more ? "Loading…" : `Show more (${c.total - c.results.length} left)`}</button></div>` : ""}`;
     el.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", () => this._download(list[b.dataset.dl])));
     el.querySelector("#more")?.addEventListener("click", () => this._loadCatalog(false));
+    el.querySelector("[data-stoplist]")?.addEventListener("click", () => this._cancelPack());
+    el.querySelector("#showall")?.addEventListener("click", () => this._showAll());
+    el.querySelector("#getall")?.addEventListener("click", () => this._downloadAll());
+    el.querySelector("#getpicked")?.addEventListener("click", () => this._downloadMany([...this._picked.values()].filter((r) => this._canPick(r))));
+    el.querySelector("#unpick")?.addEventListener("click", () => { this._picked.clear(); this._renderCatalogResults(); });
+    el.querySelector("#pickall")?.addEventListener("change", (e) => {
+      list.filter((r) => this._canPick(r)).forEach((r) => e.target.checked ? this._picked.set(r.file, r) : this._picked.delete(r.file));
+      this._renderCatalogResults();
+    });
+    el.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("change", () => {
+      const r = list[b.dataset.pick];
+      if (b.checked) this._picked.set(r.file, r); else this._picked.delete(r.file);
+      this._renderCatalogResults();
+      this._view().querySelector(`[data-pick="${b.dataset.pick}"]`)?.focus(); // redrawn: keep the keyboard where it was
+    }));
+  }
+
+  // Select, show all, download all. A ticked book stays ticked across searches.
+  _bulkHtml(list, more) {
+    const c = this._catalog;
+    const open = list.filter((r) => this._canPick(r));
+    const picked = [...this._picked.values()].filter((r) => this._canPick(r));
+    const size = picked.reduce((sum, r) => sum + r.size_mb * 1e6, 0);
+    return `<div class="bulk">
+      <label class="check"><input type="checkbox" id="pickall" ${open.length && open.every((r) => this._picked.has(r.file)) ? "checked" : ""} ${open.length ? "" : "disabled"}>Select all shown</label>
+      ${picked.length ? `<span>${picked.length} selected, ${fmtBytes(size)}</span><button class="btn" id="getpicked">Download selected</button><button class="btn quiet" id="unpick">Clear</button>` : ""}
+      <span class="spacer"></span>
+      ${more ? `<button class="btn quiet" id="showall" ${c.more ? "disabled" : ""}>Show all ${c.total}</button>` : ""}
+      <button class="btn quiet" id="getall" ${c.more || (!open.length && !more) ? "disabled" : ""}>Download all</button>
+    </div>`;
   }
 
   async _download(r) {
@@ -1073,8 +1202,17 @@ class KiwixPanel extends HTMLElement {
     this._loadPlan();
   }
 
+  _listRunHtml() {
+    const run = this._lib?.pack;
+    if (!run) return "";
+    const left = run.waiting?.length || 0;
+    return `<div class="card listrun"><div><div class="t">Download list: book ${run.index || 1} of ${run.total}</div>
+      <div class="sub">One at a time${left ? `, ${left} waiting` : ""}${run.failed?.length ? `, ${run.failed.length} failed` : ""}. It carries on after a restart.</div></div>
+      <button class="btn quiet" data-stoplist>Stop all</button></div>`;
+  }
+
   async _cancelPack() {
-    if (!confirm("Stop the pack download? Books already downloaded stay, and a partly downloaded book can resume later.")) return;
+    if (!confirm("Stop all downloads in the list? Books already downloaded stay, and a partly downloaded book can resume later.")) return;
     try { await this._ws({ type: "kiwix/pack_cancel" }); } catch (err) { this._toast(err.message, true); }
   }
 
@@ -1166,6 +1304,7 @@ class KiwixPanel extends HTMLElement {
     if (!this._shell) {
       this._view().innerHTML = `
         <div id="activity"></div>
+        <div id="exports" class="bulk"></div>
         <div class="shelfbar">
           <div class="searchbox">${icon("search")}
             <input id="sq" placeholder="Search all your books (optional)" aria-label="Search all your books" autocomplete="off"></div>
