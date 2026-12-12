@@ -74,6 +74,7 @@ const saveFile = (name, type, content) => {
 };
 const MAX_PICKED = 1000; // the server takes no more in one go
 const MAX_HITS = 100; // search results drawn
+const POPUP_HITS = 3; // and in the pop-up, while the search runs
 /** 0 = the title is the query, 1 = "query (something)", 2 = starts with it, 3 = contains it, 4 = other (as the server ranks). */
 const closeness = (title, query) => {
   const t = title.toLowerCase().replaceAll("_", " "), q = query.toLowerCase().trim();
@@ -308,7 +309,7 @@ const STYLE = `
   .searching h2 { display: flex; align-items: center; gap: 10px; }
   .searching progress { width: 100%; height: 8px; accent-color: var(--primary-color); }
   .searching #sr-q { overflow-wrap: anywhere; }
-  .searching #sr-hits { overflow: auto; min-height: 0; max-height: 45vh; }
+  .searching #sr-hits { overflow: auto; min-height: 0; }
   .spin { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--divider-color); border-top-color: var(--primary-color); animation: kspin .8s linear infinite; }
   @keyframes kspin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
@@ -1885,8 +1886,11 @@ class KiwixPanel extends HTMLElement {
     host.querySelector("#sr-bar").value = run.done;
     host.querySelector("#sr-n").textContent = `${run.done} of ${run.total} books · ${found} ${found === 1 ? "match" : "matches"}`;
     if (!newHits) return; // the rows are left alone while nothing new arrives
-    const list = (this._shelfHits || []).slice(0, MAX_HITS), box = host.querySelector("#sr-hits");
-    box.innerHTML = this._hitRows(list);
+    // there may be hundreds: only the closest few, enough to see whether it is found; the page lists the rest
+    const query = this._q;
+    const list = [...(this._shelfHits || [])].sort((a, b) => closeness(a.title, query) - closeness(b.title, query)).slice(0, POPUP_HITS);
+    const box = host.querySelector("#sr-hits");
+    box.innerHTML = list.length ? `<div class="sub">${found > list.length ? `Closest ${list.length} so far` : "Found so far"}</div>${this._hitRows(list)}` : "";
     box.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => this._openHit(list[a.dataset.hit])));
   }
 
@@ -1925,7 +1929,9 @@ class KiwixPanel extends HTMLElement {
     const el = this._view()?.querySelector("#shelf");
     if (!el || !this._q || this._tab !== "library" || this._reader) return;
     const list = (this._shelfHits || []).slice(0, MAX_HITS);
-    el.innerHTML = list.length ? `<div class="card" style="padding:8px">${this._hitRows(list)}</div>` : "";
+    const found = this._shelfHits?.length || 0;
+    el.innerHTML = list.length ? `<div class="card" style="padding:8px">${this._hitRows(list)}</div>
+      ${found > list.length ? `<div class="sub" style="text-align:center;margin:10px 0">Showing the first ${list.length} of ${found}. Add a word to narrow it down.</div>` : ""}` : "";
     el.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => this._openHit(list[a.dataset.hit])));
   }
 
