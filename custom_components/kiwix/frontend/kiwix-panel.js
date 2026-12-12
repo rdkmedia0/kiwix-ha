@@ -43,6 +43,8 @@ const fmtBytes = (n) => {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
   return `${Math.max(1, Math.round(n / 1e6))} MB`;
 };
+const progressText = (p) =>
+  p?.retry ? `Connection lost. Trying again (${p.retry} of 2)…` : p?.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…";
 const fmtMB = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
 
 const FLAVOURS = {
@@ -283,6 +285,9 @@ const STYLE = `
           border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); padding: 6px; max-height: 60vh; overflow: auto; }
   .docsbtn { flex: none; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 10px; cursor: pointer; }
   .docsbtn:hover { border-color: var(--primary-color); color: var(--primary-color); }
+  .docsbtn[aria-pressed="true"] { border-color: var(--primary-color); color: var(--primary-color); }
+  .scripthint { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 12px 0; padding: 8px 12px; border: 1px solid var(--warning-color, #e6a700); border-radius: 12px; }
+  .scripthint[hidden] { display: none; }
   .docs { flex: none; max-height: 45%; overflow: auto; margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--divider-color); border-radius: 12px; background: var(--card-background-color); }
   .docs h3 { margin: 0 0 4px; font-size: 14px; font-weight: 500; }
   .docs .sub { font-size: 12px; color: var(--secondary-text-color); margin-bottom: 6px; }
@@ -325,9 +330,14 @@ class KiwixPanel extends HTMLElement {
   set panel(_) {}
   set route(_) {}
 
-  connectedCallback() { if (this._hass) this._start(); }
+  connectedCallback() {
+    this._messages = this._messages || ((e) => this._onMessage(e));
+    window.addEventListener("message", this._messages);
+    if (this._hass) this._start();
+  }
 
   disconnectedCallback() {
+    window.removeEventListener("message", this._messages);
     this._unsubs.forEach((u) => u());
     this._unsubs = [];
     this._started = false;
@@ -409,7 +419,8 @@ class KiwixPanel extends HTMLElement {
       return;
     }
     if (e.event_type === "kiwix_download_progress") {
-      if (this._lib) this._lib.downloads[d.file] = { bytes: d.bytes, total: d.total };
+      if (this._lib) this._lib.downloads[d.file] = { bytes: d.bytes, total: d.total, ...(d.retry ? { retry: d.retry } : {}) };
+      if (d.retry && !this._reader) this._render();
       this._updateProgress();
       return;
     }
@@ -430,7 +441,7 @@ class KiwixPanel extends HTMLElement {
       el.classList.remove("wait");
       el.firstElementChild.style.width = `${pct}%`;
       const label = el.parentElement.querySelector("[data-label]");
-      if (label) label.textContent = `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}`;
+      if (label) label.textContent = progressText(p);
     });
     const pack = this._lib?.pack;
     if (pack) {   // overall bar: finished books plus the fraction of the current one
@@ -451,6 +462,8 @@ class KiwixPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === this._tab));
     const main = this.shadowRoot.querySelector("#main");
     const mode = this._tab === "library" && this._reader ? "reader" : this._tab;
+    // An open book is left alone: redrawing it (say, when a download finishes) would reload the page being read.
+    if (mode === "reader" && main.dataset.view === mode && this._reader.frame?.isConnected) return;
     // Re-rendering a tab would wipe a half-typed search, so only rebuild when the view itself changes.
     if (main.dataset.view !== mode) {
       main.dataset.view = mode;
@@ -571,14 +584,42 @@ class KiwixPanel extends HTMLElement {
       const pct = p && p.total ? Math.floor((p.bytes * 100) / p.total) : 0;
       return `<div class="item"><div class="body"><div class="t">${esc(label)}</div>
         <div class="bar ${p && p.total ? "" : "wait"}" data-progress="${esc(name)}"><div style="width:${pct}%"></div></div>
-        <div class="m"><span data-label>${p && p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</span></div></div>
+        <div class="m"><span data-label>${progressText(p)}</span></div></div>
         <div class="act"><span class="pct" data-pct="${esc(name)}">${p && p.total ? pct + "%" : ""}</span></div></div>`;
     };
     const rows = [
       ...updating.map(([id, u]) => row(u.file, `Updating ${lib.books.find((b) => b.id === id)?.title || id} to ${u.to}`, lib.downloads[u.file])),
       ...Object.entries(lib.downloads).filter(([f]) => !updatingFiles.has(f)).map(([f, p]) => row(f, f, p)),
     ];
-    el.innerHTML = rows.length ? `<div class="card"><h2>In progress</h2>${rows.join("")}</div>` : "";
+    const failed = Object.entries(lib.failed || {}).filter(([f]) => !lib.downloads[f]);
+    el.innerHTML = (rows.length ? `<div class="card"><h2>In progress</h2>${rows.join("")}</div>` : "") +
+      (failed.length ? `<div class="card"><h2>Downloads that did not finish</h2>${failed.map(([f, q], i) =>
+        `<div class="item"><div class="body"><div class="t">${esc(f)}</div><div class="warn">${esc(q.error)}</div></div>
+          <div class="act"><button class="btn" data-retry="${i}">Retry</button> <button class="btn quiet" data-drop="${i}">Remove</button></div></div>`).join("")}</div>` : "");
+    el.querySelectorAll("[data-retry]").forEach((b) => b.addEventListener("click", () => this._retryDownload(failed[b.dataset.retry][0])));
+    el.querySelectorAll("[data-drop]").forEach((b) => b.addEventListener("click", () => this._dropDownload(failed[b.dataset.drop][0])));
+  }
+
+  async _retryDownload(file) {
+    try {
+      await this._ws({ type: "kiwix/download_retry", file });
+      this._toast(`Trying ${file} again`);
+    } catch (err) { this._toast(err.message, true); }
+    await this._loadLibrary();
+  }
+
+  async _dropDownload(file) {
+    const ok = await this._confirm({
+      title: "Remove this download?",
+      body: `<p><code>${esc(file)}</code> is taken off the list and the part already downloaded is deleted.</p>`,
+      ok: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await this._ws({ type: "kiwix/download_dismiss", file });
+    } catch (err) { this._toast(err.message, true); }
+    await this._loadLibrary();
   }
 
   _renderStorage() {
@@ -667,7 +708,7 @@ class KiwixPanel extends HTMLElement {
     const chip = (id, label) => `<button class="chip ${f.category === id ? "on" : ""}" data-cat="${esc(id)}" aria-pressed="${f.category === id}">${esc(label)}</button>`;
     el.innerHTML = `<div class="card"><h2>Browse the Kiwix catalog</h2>
       <form class="row-form" id="catalog-form">
-        <div class="searchbox" style="min-width:200px">${icon("search")}<input id="q" placeholder="Words in the title (optional)" aria-label="Search the catalog" value="${esc(typed)}" autocomplete="off"></div>
+        <div class="searchbox" style="min-width:200px">${icon("search")}<input id="q" placeholder="Words in the title, or a file name (optional)" aria-label="Search the catalog" value="${esc(typed)}" autocomplete="off"></div>
         <button class="btn">Search</button></form>
       <div class="filters">
         <label>Language<select id="f-lang">${langOpts}</select></label>
@@ -707,7 +748,7 @@ class KiwixPanel extends HTMLElement {
         count: 30, start: prev.length,
       });
       if (seq !== this._catSeq) return; // a newer search replaced this one
-      this._catalog = { results: [...prev, ...res.results], total: res.total };
+      this._catalog = { results: [...prev, ...res.results], total: res.total, byFile: res.by_file, note: res.note };
     } catch (err) {
       if (seq !== this._catSeq) return;
       this._catalog = { error: err.message, results: prev, total: 0 };
@@ -717,6 +758,7 @@ class KiwixPanel extends HTMLElement {
 
   _visibleResults() {
     const f = this._f || {};
+    if (this._catalog?.byFile) return this._catalog.results; // a file name asks for exactly that book
     let list = (this._catalog?.results || []).filter((r) =>
       (f.pictures === "yes" ? r.pictures === true : f.pictures === "no" ? r.pictures === false : true) && (!f.maxMb || r.size_mb <= f.maxMb));
     const by = { small: (a, b) => a.size_mb - b.size_mb, large: (a, b) => b.size_mb - a.size_mb, new: (a, b) => b.updated.localeCompare(a.updated), name: (a, b) => a.title.localeCompare(b.title) }[f.sort];
@@ -734,7 +776,7 @@ class KiwixPanel extends HTMLElement {
     const list = this._visibleResults();
     const hidden = c.results.length - list.length;
     if (!list.length) {
-      el.innerHTML = `<div class="card empty">${c.results.length ? `${c.results.length} loaded, but your picture and size filters hide them all.` : "Nothing found."}<br>Try another language or kind, or clear the search words.</div>`;
+      el.innerHTML = (c.note ? `<div class="warn">${esc(c.note)}</div>` : "") + `<div class="card empty">${c.results.length ? `${c.results.length} loaded, but your picture and size filters hide them all.` : "Nothing found."}<br>Try another language or kind, or clear the search words.</div>`;
       return;
     }
     const free = this._lib?.sources?.[0]?.free_bytes;
@@ -742,6 +784,7 @@ class KiwixPanel extends HTMLElement {
     const langName = (code) => (this._packs?.languages.find((l) => l.code === code)?.title) || (this._filters?.languages.find((l) => l.id === code)?.title) || code;
     const more = c.results.length < c.total;
     el.innerHTML = `<div class="count">${c.total} ${c.total === 1 ? "book matches" : "books match"}${hidden ? ` · ${hidden} hidden by your picture or size filter` : ""}${this._f.sort !== "best" ? " · sorted among the books loaded so far" : ""}</div>
+      ${c.note ? `<div class="warn">${esc(c.note)} An older file can be downloaded with <b>From a link</b> if you have its address.</div>` : ""}
       <div class="card">${list.map((r, i) => {
       const need = r.size_mb * 1e6 + FREE_SPACE_MARGIN;
       const tooBig = free != null && need > free;
@@ -750,14 +793,15 @@ class KiwixPanel extends HTMLElement {
       let action;
       if (r.installed) action = `<span class="badge ok">${icon("check", 14)}Installed</span>`;
       else if (p) action = `<span class="pct" data-pct="${esc(r.file)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span>`;
-      else action = `<button class="btn" data-dl="${i}" ${tooBig ? "disabled" : ""}>${icon("download", 18)}Download</button>`;
+      else action = `<button class="btn" data-dl="${i}" ${tooBig ? "disabled" : ""}>${icon("download", 18)}${this._lib?.failed?.[r.file] ? "Retry" : "Download"}</button>`;
       return `<div class="item">${tile(r.title, 48)}<div class="body">
           <div class="t">${esc(r.title)}</div>
           <div class="d">${esc(r.summary)}</div>
           <div class="m">${r.language ? `<span class="badge plain">${esc(langName(r.language))}</span>` : ""}${fl ? `<span class="badge">${esc(fl)}</span>` : ""}${r.pictures === false && fl !== FLAVOURS.nopic ? `<span class="badge plain">No pictures</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span>${r.articles ? `<span>${r.articles.toLocaleString()} articles</span>` : ""}<span>updated ${esc(r.updated)}</span></div>
           ${r.have && !r.installed ? `<div class="sub">You already have “${esc(r.have.title)}”${r.have.date ? ` (${esc(r.have.date)})` : ""}${r.have.edition ? `, ${esc(r.have.edition)} edition` : ""}. This is a different date or edition of the same book.</div>` : ""}
           ${p && !r.installed ? `<div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
-            <div class="m"><span data-label>${p.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…"}</span></div>` : ""}
+            <div class="m"><span data-label>${progressText(p)}</span></div>` : ""}
+          ${!p && !r.installed && this._lib?.failed?.[r.file] ? `<div class="warn">The last download did not finish: ${esc(this._lib.failed[r.file].error)}</div>` : ""}
           ${tooBig && !r.installed && !p ? `<div class="warn">Needs about ${fmtBytes(need)}; only ${fmtBytes(free)} free in ${esc(this._lib.sources[0].path)}.</div>` : ""}
         </div><div class="act">${action}</div></div>`;
     }).join("")}</div>
@@ -1019,7 +1063,12 @@ class KiwixPanel extends HTMLElement {
   }
 
   /* ---------- Read: shelf of books, optional search ---------- */
-  async _ensureSession() {
+  // With the open reader `r`, also keeps its script session fresh.
+  async _ensureSession(r = this._reader) {
+    if (r?.scripts && (!r.scripts.base || Date.now() - r.scripts.at > SESSION_REFRESH_MS)) {
+      const res = await this._ws({ type: "kiwix/reader_session", book: r.book.id, origin: window.location.origin });
+      r.scripts = { base: res.base, at: Date.now() };
+    }
     if (!this._session || Date.now() - this._session.at > SESSION_REFRESH_MS) {
       const res = await this._ws({ type: "kiwix/reader_session" });
       this._session = { base: res.base, at: Date.now() };
@@ -1198,7 +1247,9 @@ class KiwixPanel extends HTMLElement {
     try {
       const res = await this._ws({ type: "kiwix/search", query: q, limit: 20 });
       if (seq !== this._seq) return null; // a newer search is running
-      this._shelfHits = res.hits;
+      const low = q.toLowerCase();
+      const files = low.includes("_") || low.includes(".zim") ? (this._lib?.books || []).filter((b) => b.file.toLowerCase().includes(low)) : [];
+      this._shelfHits = [...files.map((b) => ({ book: b.id, title: b.file })), ...res.hits];
     } catch (err) { this._toast(err.message, true); return null; }
     this._renderShelf();
     return this._shelfHits;
@@ -1228,8 +1279,58 @@ class KiwixPanel extends HTMLElement {
     return last && last.path && last.path !== book.main_path ? last : null;
   }
 
+  // Scripts are off unless the person turned them on for this book (see script_mode.py for how it is walled off).
+  _scriptBooks() {
+    try { return JSON.parse(localStorage.getItem("kiwix.scripts") || "[]"); } catch { return []; }
+  }
+
+  _setScripts(bookId, on) {
+    const list = this._scriptBooks().filter((id) => id !== bookId);
+    if (on) list.push(bookId);
+    try { localStorage.setItem("kiwix.scripts", JSON.stringify(list)); } catch { /* storage may be blocked */ }
+  }
+
+  async _toggleScripts() {
+    const r = this._reader;
+    if (!r) return;
+    const on = !r.scripts;
+    if (on) {
+      const ok = await this._confirm({
+        title: `Turn scripts on for “${r.book.title}”?`,
+        body: `<p>Some books, such as maps, only work when their own scripts run.</p>
+          <p>The scripts run walled off: they cannot reach your Home Assistant, its sign-in or your other books. Turn them on only for books from a source you trust.</p>`,
+        ok: "Turn on",
+      });
+      if (!ok || this._reader !== r) return;
+    }
+    this._setScripts(r.book.id, on);
+    const cur = r.hist[r.idx];
+    await this._openBook(r.book, cur ? cur.path : "");
+  }
+
+  // Scripts-off pages that plainly need them: little or no text, and a script meant to draw the page.
+  _needsScripts(doc) {
+    if (!doc?.querySelector("script")) return false;
+    return !!doc.querySelector("noscript, canvas, #map, .maplibregl-map") || (doc.body?.innerText || "").trim().length < 400;
+  }
+
+  async _onMessage(e) {
+    const r = this._reader, m = e.data;
+    if (!r?.scripts || !r.frame || e.source !== r.frame.contentWindow || m?.kiwix !== 1) return; // only the frame we are reading
+    if (m.type === "page" && typeof m.path === "string") {
+      const rel = this._relPath(m.path, r.book.id);
+      if (rel != null) this._record(rel, String(m.title || "").slice(0, 200));
+    } else if (m.type === "key") {
+      this._onKey({ key: String(m.key), altKey: !!m.alt, target: r.frame, preventDefault() {} });
+    } else if (m.type === "external" && /^https?:\/\//i.test(m.url)) {
+      const url = String(m.url);
+      const ok = await this._confirm({ title: "Open this link in a new tab?", body: `<p><code>${esc(url.slice(0, 300))}</code></p>`, ok: "Open" });
+      if (ok) window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
   _pageUrl(bookId, path) {
-    const base = this._session.base;
+    const base = this._reader?.scripts && this._reader.book.id === bookId ? this._reader.scripts.base : this._session.base;
     return path ? entryUrl(base, bookId, path) : `${base}/${encodeURIComponent(bookId)}/`;
   }
 
@@ -1241,10 +1342,11 @@ class KiwixPanel extends HTMLElement {
   }
 
   async _openBook(book, path = "") {
+    const reader = { book, hist: [], idx: -1, start: path, pending: false, frame: null, scripts: this._scriptBooks().includes(book.id) ? {} : null };
     try {
-      await this._ensureSession();
+      await this._ensureSession(reader);
     } catch (err) { this._toast(err.message, true); return; }
-    this._reader = { book, hist: [], idx: -1, start: path, pending: false, frame: null };
+    this._reader = reader;
     this._render();
   }
 
@@ -1257,7 +1359,7 @@ class KiwixPanel extends HTMLElement {
   async _goto(path) {
     const r = this._reader;
     if (!r?.frame) return;
-    await this._ensureSession();
+    await this._ensureSession(r);
     r.frame.contentWindow.location.href = this._pageUrl(r.book.id, path);
   }
 
@@ -1267,7 +1369,7 @@ class KiwixPanel extends HTMLElement {
     if (!r?.frame || to < 0 || to >= r.hist.length) return;
     r.idx = to;
     r.pending = true; // the load event for this move must not be recorded as a new page
-    await this._ensureSession();
+    await this._ensureSession(r);
     r.frame.contentWindow.location.replace(this._pageUrl(r.book.id, r.hist[to].path));
     this._updateBar();
   }
@@ -1275,16 +1377,24 @@ class KiwixPanel extends HTMLElement {
   _onFrameLoad(frame) {
     const r = this._reader;
     if (!r || r.frame !== frame) return;
+    if (r.scripts) return; // walled off: its pages report themselves (_onMessage)
     let rel, doc;
     try {
       rel = this._relPath(frame.contentWindow.location.pathname, r.book.id);
       doc = frame.contentDocument;
     } catch { return; } // a page outside our origin: nothing to record
     if (rel == null) return;
-    const title = (doc?.title || "").trim() || rel.replace(/_/g, " ");
     if (doc) {
       doc.addEventListener("keydown", (e) => this._onKey(e));
     }
+    const hint = this._view().querySelector("#scripthint");
+    if (hint) hint.hidden = !this._needsScripts(doc);
+    this._record(rel, (doc?.title || "").trim());
+  }
+
+  _record(rel, pageTitle) {
+    const r = this._reader;
+    const title = pageTitle || rel.replace(/_/g, " ");
     if (r.pending) {
       r.pending = false;
       if (r.hist[r.idx]) r.hist[r.idx].title = title;
@@ -1358,12 +1468,14 @@ class KiwixPanel extends HTMLElement {
           <button class="crumb book" id="crumb-book" title="Open the front page of ${esc(book.title)}">${bookIcon(book, 22)}<span>${esc(book.title)}</span></button>
           <span class="sep" id="sep2" hidden>›</span><span class="cur" id="cur" hidden></span>
         </nav>
+        <button class="docsbtn" id="scripts" aria-pressed="${!!r.scripts}" title="Run this book's own scripts, walled off from Home Assistant">${r.scripts ? "Scripts on" : "Scripts off"}</button>
         <button class="docsbtn" id="docsbtn" hidden title="PDF files in this book"></button>
         <div class="searchbox">${icon("search")}<input id="rq" placeholder="Search this book  ( / )" aria-label="Search this book" autocomplete="off">
           <div class="drop" id="drop" hidden></div></div>
       </div>
       <div class="docs" id="docs" hidden></div>
-      <iframe class="page-frame" title="${esc(book.title)}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>`;
+      <div class="scripthint" id="scripthint" hidden><span>This page needs the book's scripts to work.</span><button class="btn" id="scripthint-on">Turn scripts on</button></div>
+      <iframe class="page-frame" title="${esc(book.title)}" sandbox="${r.scripts ? "allow-scripts allow-forms" : "allow-same-origin allow-popups allow-popups-to-escape-sandbox"}"></iframe>`;
     const $ = (s) => this._view().querySelector(s);
     const frame = $("iframe");
     r.frame = frame;
@@ -1382,6 +1494,8 @@ class KiwixPanel extends HTMLElement {
     $("#home").addEventListener("click", () => this._home());
     $("#crumb-books").addEventListener("click", () => this._home());
     $("#crumb-book").addEventListener("click", () => this._goto(""));
+    $("#scripts").addEventListener("click", () => this._toggleScripts());
+    $("#scripthint-on").addEventListener("click", () => this._toggleScripts());
     this._loadDocuments(book, !current && !r.start);
 
     const input = $("#rq"), drop = $("#drop");

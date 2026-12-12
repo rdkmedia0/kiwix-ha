@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import re
 import posixpath
 import shutil
 import time
@@ -18,12 +20,16 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .backend import KiwixBackend
-from .catalog import async_catalog_filters, async_search_catalog
+from .catalog import async_catalog_filters, async_entries_by_name, async_search_catalog
+from .download_queue import DownloadQueue
 from .const import DOMAIN, EVENT_DOWNLOAD_FINISHED, EVENT_DOWNLOAD_PROGRESS, MAX_ALTERNATIVES
 from .downloader import DownloadError, async_download, filename_from_url
+from .packs import parse_stem
 from .text import clean_query, html_to_text, is_about, opening_sentences, speakable, speakable_title, title_mentions
 
 _LOGGER = logging.getLogger(__name__)
+
+RETRY_DELAYS = (15, 60)  # seconds before each automatic retry of a download that failed for a passing reason
 
 
 @dataclass
@@ -34,6 +40,7 @@ class KiwixData:
     updating: dict[str, dict[str, str]] = field(default_factory=dict)  # book id -> {file, from, to} (see updates.py)
     pack: dict[str, Any] | None = None  # the pack download in progress, if any (see pack_manager.py)
     pack_task: Any = None
+    queue: DownloadQueue | None = None  # unfinished downloads, kept across restarts (see download_queue.py)
 
 
 type KiwixConfigEntry = ConfigEntry[KiwixData]
@@ -84,6 +91,45 @@ async def lookup(hass: HomeAssistant, query: str, book: str | None, sentences: i
     }
 
 
+_FLAVOUR_END = re.compile(r"_(mini|nopic|maxi|nodet|novid)$")
+
+
+def file_query(query: str) -> tuple[str, str, str, str] | None:
+    """Read a search that is a file name (wikipedia_en_all_maxi_2026-08.zim, a link to it, or the name without
+    date or .zim) as (file, series, flavour, date). None when it is ordinary words."""
+    text = query.strip().rsplit("/", 1)[-1].lower().removesuffix(".meta4")
+    if not text or " " in text or ("_" not in text and not text.endswith(".zim")):
+        return None
+    stem = text.removesuffix(".zim")
+    series, flavour, date = parse_stem(stem)
+    if not date and (match := _FLAVOUR_END.search(stem)):
+        series, flavour = stem[: match.start()], match[1]
+    return f"{stem}.zim", series, flavour, date
+
+
+def file_note(query: str, files: list[str]) -> str:
+    """Why the file someone named is not among the results."""
+    wanted = file_query(query)
+    if not wanted or not wanted[3] or wanted[0] in files:
+        return ""
+    if not files:
+        return f"{wanted[0]} is not in the catalog."
+    return f"{wanted[0]} is not in the catalog, which lists only current versions. These are the closest."
+
+
+async def _find_by_file(session, query: str) -> list | None:
+    """Catalog entries for a file-name search, or None to search by words instead."""
+    wanted = file_query(query)
+    if not wanted:
+        return None
+    file, series, flavour, _date = wanted
+    entries = await async_entries_by_name(session, series)
+    if not entries:
+        return None
+    exact = [e for e in entries if e.url.rsplit("/", 1)[-1].lower() == file]
+    return exact or [e for e in entries if e.flavour == flavour] or entries
+
+
 async def search_catalog(
     hass: HomeAssistant,
     query: str = "",
@@ -93,8 +139,16 @@ async def search_catalog(
     start: int = 0,
 ) -> tuple[list[dict[str, Any]], int]:
     """One page of catalog results and how many books match in all."""
+    session = async_get_clientsession(hass)
     try:
-        entries, total = await async_search_catalog(async_get_clientsession(hass), query, language, count, category, start)
+        entries = await _find_by_file(session, query)
+        if entries is not None:  # a file name is exact: language and category filters do not apply
+            total = len(entries)
+            entries = entries[start : start + count]
+        else:
+            wanted = file_query(query)
+            words = wanted[1].replace("_", " ") if wanted else query
+            entries, total = await async_search_catalog(session, words, language, count, category, start)
     except Exception as err:  # noqa: BLE001 - network, HTTP and parse errors all mean "catalog unavailable"
         raise HomeAssistantError(f"Could not reach the Kiwix catalog: {err}") from err
     return [
@@ -152,9 +206,13 @@ def start_download(hass: HomeAssistant, url: str, folder: str | None) -> dict[st
 
 
 async def _run_download(
-    hass: HomeAssistant, data: KiwixData, url: str, name: str, folder: str, quiet: bool = False
+    hass: HomeAssistant, data: KiwixData, url: str, name: str, folder: str, quiet: bool = False, keep: bool = True
 ) -> bool:
-    """Download one book. Returns True on success; failures are reported, not raised."""
+    """Download one book. Returns True on success; failures are reported, not raised.
+
+    A passing problem (lost connection, server error) is retried after a pause. With `keep`, a download that still
+    fails, or is cut off by a restart, stays in the queue so the person can retry it.
+    """
     last_bucket = -1
 
     def progress(done: int, total: int) -> None:
@@ -178,22 +236,66 @@ async def _run_download(
                 hass, f"{name}: {error}", title="Kiwix download failed", notification_id=f"kiwix_{name}"
             )
 
+    def failed(error: str) -> bool:
+        data.downloads.pop(name, None)
+        if keep and data.queue:
+            data.queue.fail(name, error)
+        finish(False, error)
+        return False
+
+    if data.queue:
+        if keep:
+            data.queue.add(name, url, folder)
+        else:
+            data.queue.remove(name)
     try:
-        await async_download(hass, async_get_clientsession(hass), url, folder, progress)
+        for attempt in range(len(RETRY_DELAYS) + 1):
+            try:
+                await async_download(hass, async_get_clientsession(hass), url, folder, progress)
+                break
+            except DownloadError as err:
+                if not err.retryable or attempt == len(RETRY_DELAYS):
+                    raise
+                delay = RETRY_DELAYS[attempt]
+                _LOGGER.warning("Download of %s failed (%s); retrying in %s s", name, err, delay)
+                data.downloads[name] = {**data.downloads.get(name, {"bytes": 0, "total": 0}), "retry": attempt + 1}
+                last_bucket = -1  # so the first new progress clears the "trying again" notice at once
+                hass.bus.async_fire(EVENT_DOWNLOAD_PROGRESS, {"file": name, **data.downloads[name]})
+                await asyncio.sleep(delay)
         await data.backend.async_rescan()
     except DownloadError as err:
         _LOGGER.warning("Download of %s failed: %s", name, err)
-        data.downloads.pop(name, None)
-        finish(False, str(err))
-        return False
+        return failed(str(err))
     except Exception:
         _LOGGER.exception("Unexpected error downloading %s", name)
-        data.downloads.pop(name, None)
-        finish(False, "unexpected error, see the Home Assistant log")
-        return False
+        return failed("unexpected error, see the Home Assistant log")
     data.downloads.pop(name, None)
+    if data.queue:
+        data.queue.remove(name)
     finish(True)
     return True
+
+
+def retry_download(hass: HomeAssistant, name: str) -> dict[str, Any]:
+    """Start a queued (failed or interrupted) download again; the partial file is resumed."""
+    data = get_entry(hass).runtime_data
+    item = data.queue.get(name) if data.queue else None
+    if item is None:
+        raise ServiceValidationError(f"{name} is not waiting to be retried")
+    return start_download(hass, item["url"], item["folder"])
+
+
+async def dismiss_download(hass: HomeAssistant, name: str) -> None:
+    """Forget a queued download and delete what was partly downloaded."""
+    data = get_entry(hass).runtime_data
+    if name in data.downloads:
+        raise ServiceValidationError(f"{name} is downloading now")
+    item = data.queue.get(name) if data.queue else None
+    if item is None:
+        raise ServiceValidationError(f"{name} is not in the queue")
+    part = os.path.join(item["folder"], name + ".part")
+    await hass.async_add_executor_job(lambda: os.remove(part) if os.path.isfile(part) else None)
+    data.queue.remove(name)
 
 
 async def delete_book(hass: HomeAssistant, book: str) -> str:
@@ -244,6 +346,7 @@ async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
             for b in books
         ],
         "downloads": {name: dict(progress) for name, progress in data.downloads.items()},
+        "failed": data.queue.waiting(set(data.downloads), {os.path.basename(b.path) for b in books}) if data.queue else {},
         "pack": dict(data.pack) if data.pack else None,
         "updating": {k: dict(v) for k, v in data.updating.items()},
     }

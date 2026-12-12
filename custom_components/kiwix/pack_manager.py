@@ -188,6 +188,8 @@ async def _run_pack(hass: HomeAssistant, entry: KiwixConfigEntry, chosen: list[R
     finally:
         if data.pack and data.pack.get("current"):
             data.downloads.pop(data.pack["current"], None)
+            if data.pack.get("cancelled") and data.queue:
+                data.queue.remove(data.pack["current"])
         data.pack = None
         data.pack_task = None
         if finished:

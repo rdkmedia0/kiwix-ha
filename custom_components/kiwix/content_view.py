@@ -8,6 +8,8 @@ rewriting. Only administrators can mint a token (WebSocket kiwix/reader_session)
 ZIM content is untrusted HTML. Every response carries a CSP that forbids scripts and outside
 connections, and the panel embeds it in an iframe whose sandbox attribute lacks allow-scripts,
 so a hostile ZIM can neither run code nor send anything out.
+
+The exception is a book the person turned scripts on for: see script_mode.py, which walls it off instead.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
+from dataclasses import dataclass
 from html import escape
 from urllib.parse import quote
 
@@ -22,6 +25,7 @@ from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.core import HomeAssistant
 
+from . import script_mode
 from .const import DOMAIN, READER_TOKEN_TTL
 
 _TOKENS = f"{DOMAIN}_reader_tokens"
@@ -48,21 +52,29 @@ _HAS_REL = re.compile(r"\brel\s*=", re.IGNORECASE)
 _LOOKS_LIKE_FILE = re.compile(r"\.[A-Za-z0-9]{2,5}$")
 
 
-def mint_token(hass: HomeAssistant) -> str:
-    tokens: dict[str, float] = hass.data.setdefault(_TOKENS, {})
+@dataclass
+class _Token:
+    expires: float
+    book: str | None = None  # script mode: the only book this token serves
+    origin: str = ""  # script mode: the address the panel is loaded from
+
+
+def mint_token(hass: HomeAssistant, book: str | None = None, origin: str = "") -> str:
+    """A reader token. With `book` it is a script-mode token for that book alone."""
+    tokens: dict[str, _Token] = hass.data.setdefault(_TOKENS, {})
     now = time.monotonic()
-    for token in [t for t, exp in tokens.items() if exp <= now]:
+    for token in [t for t, entry in tokens.items() if entry.expires <= now]:
         del tokens[token]
-    while len(tokens) >= _MAX_TOKENS:  # drop the oldest
-        del tokens[min(tokens, key=tokens.get)]
+    while len(tokens) >= _MAX_TOKENS:  # drop the one closest to expiring
+        del tokens[min(tokens, key=lambda t: tokens[t].expires)]
     token = secrets.token_urlsafe(24)
-    tokens[token] = now + READER_TOKEN_TTL
+    tokens[token] = _Token(now + READER_TOKEN_TTL, book, origin)
     return token
 
 
-def _valid(hass: HomeAssistant, token: str) -> bool:
-    expires = hass.data.get(_TOKENS, {}).get(token)
-    return expires is not None and expires > time.monotonic()
+def _lookup(hass: HomeAssistant, token: str) -> _Token | None:
+    entry = hass.data.get(_TOKENS, {}).get(token)
+    return entry if entry is not None and entry.expires > time.monotonic() else None
 
 
 def open_external_links_in_new_tab(html: bytes) -> bytes:
@@ -122,7 +134,9 @@ def _wants_a_page(request: web.Request, path: str) -> bool:
     return False
 
 
-async def _not_in_this_book(hass: HomeAssistant, prefix: str, book: str, path: str) -> web.Response:
+async def _not_in_this_book(
+    hass: HomeAssistant, prefix: str, book: str, path: str, security: dict[str, str], scripted: bool
+) -> web.Response:
     """A readable page for a link to something this book does not contain, with ways onward."""
     backend = hass.config_entries.async_loaded_entries(DOMAIN)[0].runtime_data.backend
     wanted = path.replace("_", " ")  # aiohttp has already percent-decoded the path
@@ -136,7 +150,7 @@ async def _not_in_this_book(hass: HomeAssistant, prefix: str, book: str, path: s
             break
     titles = {b.id: b.title for b in await backend.async_list_books()}
     here = [h for h in hits if h.book == book][:5]
-    elsewhere = [h for h in hits if h.book != book][:5]
+    elsewhere = [] if scripted else [h for h in hits if h.book != book][:5]  # a script token serves one book
 
     def links(items) -> str:
         return "".join(
@@ -160,7 +174,10 @@ of the original, so some links lead nowhere.</p>
 {"<h2>In your other books</h2><ul>" + links(elsewhere) + "</ul>" if elsewhere else ""}
 {"" if here or elsewhere else "<p>No similar pages were found.</p>"}
 </body></html>"""
-    return web.Response(status=404, body=body.encode("utf-8"), headers={**SECURITY_HEADERS, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"})
+    page = body.encode("utf-8")
+    if scripted:
+        page = script_mode.add_bridge(page)
+    return web.Response(status=404, body=page, headers={**security, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"})
 
 
 class KiwixContentView(HomeAssistantView):
@@ -172,29 +189,34 @@ class KiwixContentView(HomeAssistantView):
 
     async def get(self, request: web.Request, token: str, book: str, path: str) -> web.Response:
         hass = request.app[KEY_HASS]
-        if not _valid(hass, token):
+        session = _lookup(hass, token)
+        if session is None or (session.book is not None and session.book != book):
             return web.Response(status=403, text="Reader session expired. Reload the Kiwix panel.")
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
             return web.Response(status=404, text="Kiwix is not set up")
+        scripted = session.book is not None
+        security = script_mode.headers(session.origin, token) if scripted else SECURITY_HEADERS
+        if scripted:  # a map stays open for hours and keeps fetching tiles: a session in use does not expire
+            session.expires = time.monotonic() + READER_TOKEN_TTL
         resource = await entries[0].runtime_data.backend.async_get_resource(book, path)
         prefix = f"/api/kiwix/r/{token}"
         if resource is None:
             book_ids = {b.id for b in await entries[0].runtime_data.backend.async_list_books()}
             if book in book_ids and path and _wants_a_page(request, path):
-                return await _not_in_this_book(hass, prefix, book, path)
-            return web.Response(status=404, text="Not found", headers=SECURITY_HEADERS)
+                return await _not_in_this_book(hass, prefix, book, path, security, scripted)
+            return web.Response(status=404, text="Not found", headers=security)
         if resource.redirect_to:
             target = f"{prefix}/{quote(book, safe='')}/{quote(resource.redirect_to, safe='/')}"
-            return web.Response(status=302, headers={**SECURITY_HEADERS, "Location": target})
+            return web.Response(status=302, headers={**security, "Location": target})
         body, ctype = resource.content, resource.mimetype
         if ctype == "application/pdf":
             # A PDF opens in the browser's own viewer in a tab of its own. That viewer runs outside this site's origin, and some
             # browsers show a blank page when the strict page CSP above is sent with a PDF, so it gets the other headers only.
-            headers = {k: v for k, v in SECURITY_HEADERS.items() if k != "Content-Security-Policy"}
+            headers = {k: v for k, v in security.items() if k != "Content-Security-Policy"}
             return web.Response(body=body, headers={**headers, "Content-Type": ctype, "Content-Disposition": "inline"})
         if ctype.startswith("text/html"):
-            body = make_script_free_layout_usable(open_external_links_in_new_tab(body))
+            body = script_mode.add_bridge(body) if scripted else make_script_free_layout_usable(open_external_links_in_new_tab(body))
         if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
             ctype += "; charset=utf-8"
-        return web.Response(body=body, headers={**SECURITY_HEADERS, "Content-Type": ctype})
+        return web.Response(body=body, headers={**security, "Content-Type": ctype})

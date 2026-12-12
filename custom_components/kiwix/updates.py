@@ -112,7 +112,7 @@ async def _run_update(hass: HomeAssistant, entry: KiwixConfigEntry, book: Book, 
     ok = False
     error = ""
     try:
-        if await _run_download(hass, data, offer.url, offer.file, folder, quiet=True):
+        if await _run_download(hass, data, offer.url, offer.file, folder, quiet=True, keep=False):
             arrived = any(Path(b.path).name == offer.file for b in await data.backend.async_list_books())
             if arrived:
                 try:

@@ -9,7 +9,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import manager, pack_manager, packs, updates, voice
+from . import manager, pack_manager, packs, script_mode, updates, voice
 from .const import READER_TOKEN_TTL
 from .content_view import KiwixContentView, mint_token
 from .text import clean_query, html_to_text
@@ -26,7 +26,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     for command in (
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
-        ws_voice, ws_voice_install, ws_catalog_filters, ws_documents,
+        ws_voice, ws_voice_install, ws_catalog_filters, ws_documents, ws_retry_download, ws_dismiss_download,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -80,7 +80,11 @@ def ws_catalog(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
             # the same book already held under another date, or in a bigger edition: say so instead of offering it blindly
             same = next((i for i in have if i.series == series and packs.satisfies(i.flavour, flavour)), None)
             item["have"] = None if item["installed"] or not same else {"title": same.title, "file": same.file, "edition": same.flavour, "date": same.date[:7]}
-        return {"results": results, "total": total, "start": msg["start"]}
+        return {
+            "results": results, "total": total, "start": msg["start"],
+            "by_file": manager.file_query(msg["query"]) is not None,
+            "note": manager.file_note(msg["query"], [r["file"].lower() for r in results]),
+        }
 
     _run(hass, connection, msg, run())
 
@@ -107,6 +111,31 @@ def ws_download(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
     async def run() -> dict[str, Any]:
         return manager.start_download(hass, msg["url"], msg.get("folder"))
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/download_retry", vol.Required("file"): str})
+@callback
+def ws_retry_download(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Try a failed or interrupted download again."""
+
+    async def run() -> dict[str, Any]:
+        return manager.retry_download(hass, msg["file"])
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/download_dismiss", vol.Required("file"): str})
+@callback
+def ws_dismiss_download(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Remove a failed download from the queue, with its partial file."""
+
+    async def run() -> dict[str, Any]:
+        await manager.dismiss_download(hass, msg["file"])
+        return {}
 
     _run(hass, connection, msg, run())
 
@@ -266,11 +295,18 @@ def ws_url_check(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): "kiwix/reader_session"})
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "kiwix/reader_session",
+        # both together: a script-mode session for one book (script_mode.py)
+        vol.Inclusive("book", "scripts"): str,
+        vol.Inclusive("origin", "scripts"): vol.All(str, vol.Match(script_mode.ORIGIN.pattern + r"\Z")),
+    }
+)
 @callback
 def ws_reader_session(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """A short-lived token for the reader iframe; see content_view.py."""
-    token = mint_token(hass)
+    token = mint_token(hass, msg.get("book"), msg.get("origin", ""))
     connection.send_result(msg["id"], {"base": f"/api/kiwix/r/{token}", "expires_in": READER_TOKEN_TTL})
 
 

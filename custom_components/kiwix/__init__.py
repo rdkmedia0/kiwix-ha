@@ -12,6 +12,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import ai, manager, pack_manager, updates, voice
 from .backend import LibzimBackend
+from .download_queue import DownloadQueue
 from .const import (
     CONF_SOURCES,
     CONF_VOICE,
@@ -118,7 +119,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KiwixConfigEntry) -> boo
     backend = LibzimBackend(hass, sources)
     books = await backend.async_rescan()
     _LOGGER.info("Kiwix loaded with %d book(s)", len(books))
-    entry.runtime_data = KiwixData(backend, sources)
+    queue = DownloadQueue(hass)
+    await queue.async_load()
+    entry.runtime_data = KiwixData(backend, sources, queue=queue)
     voice_on = entry.options.get(CONF_VOICE, True)
     hass.data["kiwix_voice_enabled"] = voice_on
     if voice_on:

@@ -72,7 +72,7 @@ def fake_download(*, ok: bool = True, readable: bool = True, hold: asyncio.Event
     """Stands in for the downloader: puts the new file in place (or fails to)."""
     calls: list[str] = []
 
-    async def run(hass, data, url, name, target, quiet=False):
+    async def run(hass, data, url, name, target, quiet=False, keep=True):
         calls.append(name)
         if hold:
             await hold.wait()

@@ -25,7 +25,11 @@ _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+\.zim$")
 
 
 class DownloadError(Exception):
-    """A download failed; the message is safe to show the user."""
+    """A download failed; the message is safe to show the user. `retryable` = trying again may work."""
+
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def filename_from_url(url: str) -> str:
@@ -92,13 +96,13 @@ async def async_download(
                     await hass.async_add_executor_job(os.remove, part)
                     continue
                 if resp.status not in (200, 206):
-                    raise DownloadError(f"Server answered {resp.status}")
+                    raise DownloadError(f"Server answered {resp.status}", retryable=resp.status >= 500 or resp.status in (408, 429))
                 resumed = resp.status == 206
                 length = int(resp.headers.get("Content-Length", 0))
                 start = existing if resumed else 0
                 total = start + length
                 if not length:
-                    raise DownloadError("Server did not report a file size")
+                    raise DownloadError("Server did not report a file size", retryable=True)
 
                 free = await hass.async_add_executor_job(_free_bytes, folder)
                 needed = length + FREE_SPACE_MARGIN
@@ -118,10 +122,10 @@ async def async_download(
                 finally:
                     await hass.async_add_executor_job(fh.close)
                 if done != total:
-                    raise DownloadError("Download ended early; run it again to resume")
+                    raise DownloadError("Download ended early", retryable=True)
             break
         except (ClientError, TimeoutError) as err:
-            raise DownloadError(f"Connection problem ({err}); run it again to resume") from err
+            raise DownloadError(f"Connection problem ({err or type(err).__name__})", retryable=True) from err
 
     expected = await _expected_sha256(session, url)
     if expected is None:
@@ -130,7 +134,7 @@ async def async_download(
         actual = await hass.async_add_executor_job(_hash_file, part)
         if actual != expected:
             await hass.async_add_executor_job(os.remove, part)
-            raise DownloadError("Checksum mismatch; the partial file was deleted")
+            raise DownloadError("Checksum mismatch; the partial file was deleted", retryable=True)
 
     await hass.async_add_executor_job(os.replace, part, final)
     return final
