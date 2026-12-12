@@ -19,7 +19,9 @@ class KiwixBackend(ABC):
     async def async_list_books(self) -> list[Book]: ...
 
     @abstractmethod
-    async def async_search(self, query: str, book: str | None = None, limit: int = 5) -> list[SearchHit]: ...
+    async def async_search(
+        self, query: str, book: str | None = None, limit: int = 5, quick: bool = False, books: list[str] | None = None
+    ) -> list[SearchHit]: ...
 
     @abstractmethod
     async def async_get_article(self, book: str, path: str) -> Article | None: ...
@@ -47,8 +49,10 @@ class LibzimBackend(KiwixBackend):
     async def async_list_books(self) -> list[Book]:
         return self._library.books()
 
-    async def async_search(self, query: str, book: str | None = None, limit: int = 5) -> list[SearchHit]:
-        return await self._hass.async_add_executor_job(self._library.search, query, book, limit)
+    async def async_search(
+        self, query: str, book: str | None = None, limit: int = 5, quick: bool = False, books: list[str] | None = None
+    ) -> list[SearchHit]:
+        return await self._hass.async_add_executor_job(self._library.search, query, book, limit, quick, books)
 
     async def async_get_article(self, book: str, path: str) -> Article | None:
         return await self._hass.async_add_executor_job(self._library.get_article, book, path)

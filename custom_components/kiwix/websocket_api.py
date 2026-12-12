@@ -182,6 +182,8 @@ def ws_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         vol.Required("query"): vol.All(str, vol.Length(min=1, max=200)),
         vol.Optional("book"): str,
         vol.Optional("limit", default=10): vol.All(int, vol.Range(min=1, max=30)),
+        vol.Optional("quick", default=False): bool,  # page titles only, for results while typing
+        vol.Optional("books"): vol.All([str], vol.Length(max=2000)),  # only in these books
     }
 )
 @callback
@@ -190,7 +192,9 @@ def ws_search(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
 
     async def run() -> dict[str, Any]:
         backend = manager.get_entry(hass).runtime_data.backend
-        hits = await backend.async_search(clean_query(msg["query"]), msg.get("book"), limit=msg["limit"])
+        hits = await backend.async_search(
+            clean_query(msg["query"]), msg.get("book"), limit=msg["limit"], quick=msg["quick"], books=msg.get("books")
+        )
         return {"hits": [{"book": h.book, "path": h.path, "title": h.title} for h in hits]}
 
     _run(hass, connection, msg, run())

@@ -303,3 +303,31 @@ async def test_lookup_says_when_the_page_exists_but_is_empty(hass, tmp_path) -> 
     texts = load_sentences()["en"]
     assert build_reply(result, "headaches", texts, "en") == "I found Headache in your library, but that page has no text to read."
     assert (await manager.lookup(hass, "Short", None, 2))["found"] is True  # a one-line page is still read out
+
+
+def test_quick_search_looks_at_titles_only(library: ZimLibrary) -> None:
+    assert [h.title for h in library.search("Merc", quick=True)] == ["Mercury"]
+    # words that are only inside a page: found by the full search, not by the quick one
+    assert library.search("planet from the Sun", quick=True) == []
+    assert library.search("planet from the Sun")
+
+
+def test_search_can_be_limited_to_some_books(library: ZimLibrary) -> None:
+    assert library.search("Mercury", books=[]) == []
+    assert library.search("Mercury", books=["planets", "gone"])
+
+
+@pytest.mark.parametrize(
+    ("tags", "name", "category"),
+    [
+        ("_pictures:no;_category:wikipedia", "anything", "wikipedia"),
+        ("_ftindex:no", "maps_en_niue", "maps"),
+        ("", "devdocs_en_python", "devdocs"),
+        ("", "ux.stackexchange.com_en_all", "stack_exchange"),
+        ("", "wiktionary_fr_all", "wiktionary"),
+        ("", "my_own_book", ""),
+    ],
+)
+def test_category_from_tags_or_name(tmp_path: Path, tags: str, name: str, category: str) -> None:
+    _make_zim(tmp_path, name, {"Home": "<p>x</p>"}, meta={"Tags": tags})
+    assert ZimLibrary([str(tmp_path)]).rescan()[0].category == category

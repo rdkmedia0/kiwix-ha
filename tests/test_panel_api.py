@@ -212,3 +212,13 @@ async def test_documents_lists_pdfs(hass: HomeAssistant, hass_ws_client, tmp_pat
     assert docs == [{"path": "files/Water.pdf", "title": "Water", "size": 10}]
     await ws.send_json({"id": 2, "type": "kiwix/documents", "book": "missing"})
     assert (await ws.receive_json())["result"]["documents"] == []
+
+
+async def test_quick_search_and_book_limit(hass_ws_client, lib: Path) -> None:
+    ws = await hass_ws_client()
+    await ws.send_json({"id": 1, "type": "kiwix/search", "query": "Merc", "quick": True, "books": ["planets_2026-12"]})
+    assert [h["title"] for h in (await ws.receive_json())["result"]["hits"]] == ["Mercury"]
+    await ws.send_json({"id": 2, "type": "kiwix/search", "query": "Merc", "books": []})
+    assert (await ws.receive_json())["result"]["hits"] == []
+    await ws.send_json({"id": 3, "type": "kiwix/library"})
+    assert (await ws.receive_json())["result"]["books"][0]["category"] == ""

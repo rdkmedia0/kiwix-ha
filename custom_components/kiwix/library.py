@@ -35,6 +35,7 @@ class Book:
     flavour: str = ""
     date: str = ""
     pictures: bool | None = None  # from the _pictures:yes|no tag; None = unknown
+    category: str = ""  # kind of content, as the Kiwix catalog names it (wikipedia, ted, maps...); "" = unknown
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,7 @@ class ZimLibrary:
                         flavour=meta["Flavour"],
                         date=meta["Date"],
                         pictures=_pictures(meta["Tags"]),
+                        category=_category(meta["Tags"], meta["Name"] or book_id),
                         main_path=archive.main_entry.get_redirect_entry().path
                         if archive.has_main_entry and archive.main_entry.is_redirect
                         else (archive.main_entry.path if archive.has_main_entry else ""),
@@ -155,15 +157,20 @@ class ZimLibrary:
     def books(self) -> list[Book]:
         return list(self._books.values())
 
-    def search(self, query: str, book: str | None = None, limit: int = 5) -> list[SearchHit]:
+    def search(
+        self, query: str, book: str | None = None, limit: int = 5, quick: bool = False, books: list[str] | None = None
+    ) -> list[SearchHit]:
         """Best matches first. Ranking, per book: exact title, title suggestions, full text.
 
         Full-text alone ranks long articles that merely mention the words above the
         article about the topic (for "Napoleon Bonaparte" it returned "Bonapartism").
         Several books are interleaved so each gets its best results shown first.
+
+        `quick` looks at page titles only, which takes milliseconds: searching inside the pages costs far
+        more and grows with the size of each book. `books` limits the search to those book ids.
         """
-        ids = [book] if book else list(self._archives)
-        per_book = [self._search_book(i, query, limit) for i in ids if i in self._archives]
+        ids = [book] if book else list(self._archives) if books is None else books
+        per_book = [self._search_book(i, query, limit, quick) for i in ids if i in self._archives]
         merged = [hit for tier in zip_longest(*per_book) for hit in tier if hit is not None]
         # Interleaving alone lets whichever book is first put its best guess on top ("Napoleon hat sign" from a
         # medical book above "Napoleon"). Rank by how close the title is to what was asked; the sort is stable,
@@ -171,7 +178,7 @@ class ZimLibrary:
         merged.sort(key=lambda hit: _closeness(hit.title, query))
         return merged[:limit]
 
-    def _search_book(self, book_id: str, query: str, limit: int) -> list[SearchHit]:
+    def _search_book(self, book_id: str, query: str, limit: int, quick: bool = False) -> list[SearchHit]:
         archive = self._archives[book_id]
         hits: list[SearchHit] = []
         seen: set[str] = set()
@@ -191,7 +198,7 @@ class ZimLibrary:
                 continue
         for path in SuggestionSearcher(archive).suggest(query).get_results(0, limit):
             add(archive.get_entry_by_path(path))
-        if archive.has_fulltext_index:
+        if not quick and archive.has_fulltext_index:
             for found in Searcher(archive).search(Query().set_query(query)).get_results(0, limit):
                 add(archive.get_entry_by_path(found.path))  # libzim 4: SearchResult objects
         return hits
@@ -286,6 +293,27 @@ def _pictures(tags: str) -> bool | None:
         if tag.strip().lower() == "_pictures:yes":
             return True
     return None
+
+
+# Kinds of book that carry no `_category:` tag, told apart by the start of their series name.
+_CATEGORY_BY_NAME = (
+    ("maps_", "maps"), ("devdocs_", "devdocs"), ("freecodecamp", "education"), ("libretexts", "wikibooks"),
+    ("wikipedia", "wikipedia"), ("wiktionary", "wiktionary"), ("wikibooks", "wikibooks"), ("wikivoyage", "wikivoyage"),
+    ("wikiquote", "wikiquote"), ("wikisource", "wikisource"), ("wikiversity", "wikiversity"), ("vikidia", "vikidia"),
+    ("gutenberg", "gutenberg"), ("phet", "phet"), ("ted_", "ted"), ("ifixit", "iFixit"),
+)
+
+
+def _category(tags: str, name: str) -> str:
+    """The catalog's kind of content: the ZIM's `_category:` tag, else what its series name says, else ""."""
+    for tag in tags.split(";"):
+        key, _, value = tag.strip().partition(":")
+        if key == "_category" and value:
+            return value
+    low = name.lower()
+    if "stackexchange" in low or "stackoverflow" in low:
+        return "stack_exchange"
+    return next((category for start, category in _CATEGORY_BY_NAME if low.startswith(start)), "")
 
 
 def _closeness(title: str, query: str) -> int:

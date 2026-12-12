@@ -349,6 +349,7 @@ async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
                 "flavour": b.flavour,
                 "date": b.date,
                 "pictures": b.pictures,
+                "category": b.category,
             }
             for b in books
         ],
