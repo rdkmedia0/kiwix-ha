@@ -131,9 +131,9 @@ async def test_catalog_failure_is_a_readable_error(hass_ws_client, aioclient_moc
 
 async def test_download_validation_errors(hass_ws_client, lib: Path) -> None:
     ws = await hass_ws_client()
-    await ws.send_json({"id": 1, "type": "kiwix/download", "url": "http://insecure.example/a.zim"})
+    await ws.send_json({"id": 1, "type": "kiwix/download", "url": "ftp://insecure.example/a.zim"})
     msg = await ws.receive_json()
-    assert msg["success"] is False and "https" in msg["error"]["message"]
+    assert msg["success"] is False and "https://" in msg["error"]["message"]
     await ws.send_json({"id": 2, "type": "kiwix/download", "url": "https://x.org/a.zim", "folder": "/config"})
     msg = await ws.receive_json()
     assert msg["success"] is False and "library folders" in msg["error"]["message"]

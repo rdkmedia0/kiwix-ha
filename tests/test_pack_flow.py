@@ -340,7 +340,7 @@ async def test_link_check_for_a_book_you_do_not_have(hass_ws_client, shelf, aioc
 
 async def test_link_check_rejects_unsafe_links_and_survives_dead_ones(hass_ws_client, shelf, aioclient_mock) -> None:
     ws = await hass_ws_client()
-    for bad in ("http://dl.example/a.zim", "https://dl.example/a.exe", "ftp://x/a.zim"):
+    for bad in ("file:///share/a.zim", "https://dl.example/a.exe", "ftp://x/a.zim"):
         msg = await ask(ws, type="kiwix/url_check", url=bad)
         assert msg["success"] is False, bad
     aioclient_mock.get("https://dl.example/zim/gone_en_2026-01.zim", exc=TimeoutError())

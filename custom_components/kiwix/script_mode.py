@@ -56,6 +56,8 @@ try{void navigator.serviceWorker}catch(e){try{delete Navigator.prototype.service
 try{void document.cookie}catch(e){try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){return""},set:function(){}})}catch(x){}}
 if(window.parent===window)return;
 function send(m){m.kiwix=1;window.parent.postMessage(m,"*")}
+try{var g=navigator.geolocation;if(g){["getCurrentPosition","watchPosition"].forEach(function(n){var f=g[n];
+g[n]=function(ok,err,opts){return f.call(g,ok,function(e){if(e&&e.code===1)send({type:"wants-location"});if(err)err(e)},opts)}})}}catch(e){}
 function page(){send({type:"page",path:location.pathname,title:document.title})}
 ["DOMContentLoaded","load","hashchange","popstate"].forEach(function(n){window.addEventListener(n,page)});
 window.addEventListener("keydown",function(e){var t=(e.target&&e.target.tagName)||"";

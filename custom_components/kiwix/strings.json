@@ -52,7 +52,7 @@
       "name": "Download",
       "description": "Download a ZIM file into a library folder in the background. Safe to run again to resume.",
       "fields": {
-        "url": { "name": "URL", "description": "https link to a .zim file, from Search catalog." },
+        "url": { "name": "URL", "description": "http or https link to a .zim file, for example from Search catalog." },
         "folder": { "name": "Folder", "description": "Library folder to save into. Defaults to the first one." }
       }
     },

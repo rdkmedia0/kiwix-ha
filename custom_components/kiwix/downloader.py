@@ -35,10 +35,14 @@ class DownloadError(Exception):
 
 
 def filename_from_url(url: str) -> str:
-    """Validate the URL and return a safe file name. Only https .zim links are allowed."""
+    """Validate the URL and return a safe file name. Only http and https links to .zim files are allowed.
+
+    http is allowed because home servers and mirrors often have nothing else; whoever is on the
+    way could then change the file, and a checksum fetched the same way does not prevent that.
+    """
     parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise DownloadError("Only https:// links are allowed")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise DownloadError("Only http:// and https:// links are allowed")
     name = unquote(Path(parsed.path).name)
     if not _SAFE_NAME.match(name):
         raise DownloadError("The link must point to a .zim file")

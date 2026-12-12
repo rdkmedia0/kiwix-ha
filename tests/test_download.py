@@ -41,7 +41,7 @@ def test_parse_feed() -> None:
 
 
 @pytest.mark.parametrize(
-    "bad", ["http://a.org/x.zim", "https://a.org/x.exe", "https://a.org/../x.zim.sh", "https://a.org/", "ftp://a.org/x.zim"]
+    "bad", ["file:///share/x.zim", "https://a.org/x.exe", "https://a.org/../x.zim.sh", "https://a.org/", "ftp://a.org/x.zim"]
 )
 def test_filename_rejects_bad_urls(bad: str) -> None:
     with pytest.raises(DownloadError):
@@ -147,4 +147,4 @@ async def test_download_action_rejects_foreign_folder_and_bad_url(hass: HomeAssi
     with pytest.raises(ServiceValidationError, match="not one of the library folders"):
         await hass.services.async_call(DOMAIN, "download", {"url": URL, "folder": "/config"}, blocking=True)
     with pytest.raises(ServiceValidationError):
-        await hass.services.async_call(DOMAIN, "download", {"url": "http://x.org/a.zim"}, blocking=True)
+        await hass.services.async_call(DOMAIN, "download", {"url": "ftp://x.org/a.zim"}, blocking=True)

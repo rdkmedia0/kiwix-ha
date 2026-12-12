@@ -38,7 +38,7 @@ async def test_too_big_or_unsafe_lists_are_refused(hass, hass_ws_client, shelf) 
     ws = await hass_ws_client()
     huge = await ask(ws, type="kiwix/download_many", books=[_book("a_2026-01", 10**18)])
     assert huge["success"] is False and "free space" in huge["error"]["message"]
-    bad = await ask(ws, type="kiwix/download_many", books=[{"url": "http://example.org/a.zim"}])
+    bad = await ask(ws, type="kiwix/download_many", books=[{"url": "ftp://example.org/a.zim"}])
     assert bad["success"] is False and "https" in bad["error"]["message"]
 
 

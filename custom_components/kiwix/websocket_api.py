@@ -9,7 +9,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import manager, pack_manager, packs, script_mode, updates, voice
+from . import manager, pack_manager, packs, repos, script_mode, updates, voice
 from .const import READER_TOKEN_TTL
 from .content_view import KiwixContentView, mint_token
 from .text import clean_query, html_to_text
@@ -27,7 +27,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
         ws_voice, ws_voice_install, ws_catalog_filters, ws_documents, ws_retry_download, ws_dismiss_download,
-        ws_download_many, ws_stop_download,
+        ws_download_many, ws_stop_download, ws_catalogs, ws_catalog_add, ws_catalog_remove, ws_catalog_books,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -136,6 +136,57 @@ _PICKED = vol.Schema(
 def ws_download_many(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Download several books from the catalog, one at a time."""
     _run(hass, connection, msg, pack_manager.start_many(hass, msg["books"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/catalogs"})
+@callback
+def ws_catalogs(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The catalogs the person has added."""
+
+    async def run() -> dict[str, Any]:
+        return {"catalogs": await repos.async_list(hass)}
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "kiwix/catalog_add",
+        vol.Required("url"): vol.All(str, vol.Length(max=2000)),
+        vol.Optional("name", default=""): vol.All(str, vol.Length(max=80)),
+    }
+)
+@callback
+def ws_catalog_add(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Check an address and remember it as a catalog."""
+    _run(hass, connection, msg, repos.async_add(hass, msg["url"], msg["name"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/catalog_remove", vol.Required("catalog"): str})
+@callback
+def ws_catalog_remove(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Forget a catalog. Books already downloaded from it stay."""
+
+    async def run() -> dict[str, Any]:
+        await repos.async_remove(hass, msg["catalog"])
+        return {}
+
+    _run(hass, connection, msg, run())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/catalog_books", vol.Required("catalog"): str})
+@callback
+def ws_catalog_books(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What one added catalog offers right now."""
+
+    async def run() -> dict[str, Any]:
+        return {"books": await repos.async_books(hass, msg["catalog"])}
+
+    _run(hass, connection, msg, run())
 
 
 @websocket_api.require_admin

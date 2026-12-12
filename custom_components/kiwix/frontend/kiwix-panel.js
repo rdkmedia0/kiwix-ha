@@ -73,6 +73,9 @@ const saveFile = (name, type, content) => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
 const MAX_PICKED = 1000; // the server takes no more in one go
+const OTHER_PAGE = 100; // rows of an added catalog drawn at a time
+const STREETZIM_LIST = "https://streetzim.web.app/library/catalog.json";
+const HTTP_WARNING = "This address uses http, which is not encrypted: someone on the way could change what you download.";
 // The installed books as plain text: file name and size, then the total.
 const libraryText = (books) => {
   const sorted = [...books].sort((a, b) => a.folder.localeCompare(b.folder) || a.file.localeCompare(b.file));
@@ -633,6 +636,22 @@ class KiwixPanel extends HTMLElement {
     });
   }
 
+  // A dialog with several answers. Resolves to the chosen id, or null if closed without choosing.
+  _choose({ title, body, choices }) {
+    return new Promise((resolve) => {
+      const host = this.shadowRoot.querySelector("#dialog");
+      host.innerHTML = `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+        <h2 id="dlg-t">${esc(title)}</h2><div class="dlg-body">${body}</div>
+        <div class="dlg-btns" style="flex-wrap:wrap">${choices.map(([id, label, kind]) => `<button class="btn ${kind}" data-choice="${id}">${esc(label)}</button>`).join("")}</div></div></div>`;
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(null); } };
+      const done = (value) => { host.innerHTML = ""; this.shadowRoot.removeEventListener("keydown", onKey, true); resolve(value); };
+      host.querySelectorAll("[data-choice]").forEach((b) => b.addEventListener("click", () => done(b.dataset.choice)));
+      host.querySelector(".scrim").addEventListener("click", (e) => { if (e.target === e.currentTarget) done(null); });
+      this.shadowRoot.addEventListener("keydown", onKey, true);
+      host.querySelector("[data-choice]").focus(); // the safe choice comes first
+    });
+  }
+
   async _deleteBook(b) {
     if (!b) return;
     const ok = await this._confirm({
@@ -854,7 +873,7 @@ class KiwixPanel extends HTMLElement {
   /* ---------- Get content: three clearly named places ----------
    * Starter packs (a ready-made set), Browse the catalog (filters) and From a link. The last choice is remembered. */
   _renderGet() {
-    const SUBS = [["packs", "Starter packs", "Ready-made sets, in your language"], ["browse", "Browse the catalog", "Filter by language and kind"], ["link", "From a link", "Paste a .zim address"]];
+    const SUBS = [["packs", "Starter packs", "Ready-made sets, in your language"], ["browse", "Browse the catalog", "Filter by language and kind"], ["link", "From a link", "Paste a .zim address"], ["other", "Other catalogs", "Add your own sources"]];
     if (!this._shell) {
       let saved = null;
       try { saved = localStorage.getItem("kiwix.sub"); } catch { /* storage may be blocked */ }
@@ -877,12 +896,14 @@ class KiwixPanel extends HTMLElement {
     const sv = this._view().querySelector("#subview");
     if (this._subBuilt !== this._sub) {
       this._subBuilt = this._sub;
-      sv.innerHTML = { packs: `<div id="packs"></div>`, link: `<div id="linkcard"></div>`, browse: `<div id="browse"></div><div id="results"></div>` }[this._sub];
+      sv.innerHTML = { packs: `<div id="packs"></div>`, link: `<div id="linkcard"></div>`, browse: `<div id="browse"></div><div id="results"></div>`, other: `<div id="othercard"></div><div id="otherbooks"></div>` }[this._sub];
       if (this._sub === "packs") this._initPacks();
       if (this._sub === "browse") this._initBrowse();
+      if (this._sub === "other") this._initOther();
     }
     if (this._sub === "packs") this._renderPacks();
     if (this._sub === "link") this._renderLink();
+    if (this._sub === "other") this._renderOther();
     if (this._sub === "browse") { this._renderBrowse(); this._renderCatalogResults(); }
   }
 
@@ -1008,7 +1029,8 @@ class KiwixPanel extends HTMLElement {
     const ok = await this._confirm({
       title: `Download ${books.length} ${books.length === 1 ? "book" : "books"}?`,
       body: `<p>About <b>${fmtBytes(bytes)}</b> in all${free != null ? `; ${fmtBytes(free)} is free` : ""}.</p>
-             <p>They download one at a time and carry on after a restart. You can stop the list at any point.</p>`,
+             <p>They download one at a time and carry on after a restart. You can stop the list at any point.</p>
+             ${books.some((r) => /^http:/i.test(r.url)) ? `<p>${HTTP_WARNING}</p>` : ""}`,
       ok: "Download",
       warn: short ? "Not enough free space for all of these. Pick fewer or smaller books." : "",
       disabled: short,
@@ -1036,6 +1058,7 @@ class KiwixPanel extends HTMLElement {
   }
 
   _renderCatalogResults() {
+    if (this._sub === "other") this._renderOtherBooks(); // the same rows are offered there
     const el = this._view()?.querySelector("#results");
     if (!el) return;
     const c = this._catalog;
@@ -1116,6 +1139,7 @@ class KiwixPanel extends HTMLElement {
   }
 
   async _download(r) {
+    if (/^http:/i.test(r.url) && !(await this._confirm({ title: "Download over http?", body: `<p>${HTTP_WARNING}</p>`, ok: "Download" }))) return;
     this._busy[r.file] = true;
     this._renderCatalogResults(); // shows "Starting…" on this row at once
     try {
@@ -1329,6 +1353,7 @@ class KiwixPanel extends HTMLElement {
       body = `<div class="linkres">
         <div class="t">${esc(r.file)}</div>
         <div class="sub">${r.size_bytes ? fmtBytes(r.size_bytes) : "size unknown"} · saves to ${esc(r.folder)}${r.free_bytes != null ? ` · ${fmtBytes(r.free_bytes)} free` : ""}</div>
+        ${/^http:/i.test(c.url) ? `<div class="warn">${HTTP_WARNING}</div>` : ""}
         ${!r.reachable ? `<div class="warn">This link did not answer just now. You can still try; the download reports any problem.</div>` : ""}
         ${r.file_exists || installedNow ? `<div class="warn">A file with this name is already in the library, so it will not be downloaded again.</div>` : ""}
         ${r.already_have && !r.file_exists ? `<div class="warn">You already have “${esc(r.already_have.title)}” (${esc(r.already_have.file)}), which looks like the same book, possibly another date. Downloading adds a second copy.</div>` : ""}
@@ -1340,7 +1365,7 @@ class KiwixPanel extends HTMLElement {
       </div>`;
     }
     el.innerHTML = `<div class="card"><h2>Download from a link</h2>
-      <div class="sub" style="margin-bottom:14px">Paste an <b>https</b> link to a <b>.zim</b> file, for example from
+      <div class="sub" style="margin-bottom:14px">Paste a link to a <b>.zim</b> file, for example from
         <a href="https://download.kiwix.org/zim/" target="_blank" rel="noopener noreferrer">download.kiwix.org</a> or any other source. The file is checked against your library first,
         so a book you already have is not downloaded twice. You are responsible for checking the licence of what you download.</div>
       <form class="row-form" id="link-form">
@@ -1374,6 +1399,155 @@ class KiwixPanel extends HTMLElement {
       if (this._lib) this._lib.downloads[result.file] = this._lib.downloads[result.file] || { bytes: 0, total: 0 };
     } catch (err) { this._toast(err.message, true); }
     this._renderLink();
+  }
+
+  /* ---------- Get content: catalogs the person adds ---------- */
+  async _initOther() {
+    this._other ??= { list: null, id: "", books: null, q: "", shown: OTHER_PAGE, url: "", picked: new Map() };
+    try {
+      this._other.list = (await this._ws({ type: "kiwix/catalogs" })).catalogs;
+    } catch (err) { this._other.list = []; this._toast(err.message, true); }
+    const o = this._other;
+    if (!o.list.some((c) => c.id === o.id)) { o.id = o.list[0]?.id || ""; o.books = null; }
+    this._renderOther();
+    if (o.id && !o.books) await this._loadOther(o.id);
+  }
+
+  async _loadOther(id) {
+    const o = this._other;
+    Object.assign(o, { id, books: null, error: "", loading: true, shown: OTHER_PAGE, q: "" });
+    o.picked.clear();
+    this._renderOther();
+    try {
+      const res = await this._ws({ type: "kiwix/catalog_books", catalog: id });
+      if (o.id !== id) return; // another one was chosen meanwhile
+      o.books = res.books.map((b) => ({ ...b, size_mb: b.size_bytes / 1e6 }));
+    } catch (err) {
+      if (o.id !== id) return;
+      o.error = err.message;
+    }
+    o.loading = false;
+    this._renderOther();
+  }
+
+  async _addOther(url) {
+    const o = this._other;
+    url = url.trim();
+    if (!url || o.adding) return;
+    const ok = await this._confirm({
+      title: "Add this catalog?",
+      body: `<p><code>${esc(url.slice(0, 300))}</code></p><p>Its books come from whoever publishes it. They are not checked by us or by Kiwix.</p>
+             ${/^http:/i.test(url) ? `<p>${HTTP_WARNING}</p>` : ""}`,
+      ok: "Add",
+    });
+    if (!ok) return;
+    o.url = url; o.adding = true; this._renderOther();
+    try {
+      const res = await this._ws({ type: "kiwix/catalog_add", url });
+      o.list = (await this._ws({ type: "kiwix/catalogs" })).catalogs;
+      o.url = "";
+      const box = this._view()?.querySelector("#otherurl");
+      if (box) box.value = "";
+      o.adding = false;
+      this._toast(`Added ${res.catalog.name}: ${res.books} ${res.books === 1 ? "book" : "books"}`);
+      await this._loadOther(res.catalog.id);
+    } catch (err) { o.adding = false; this._toast(err.message, true); this._renderOther(); }
+  }
+
+  async _removeOther() {
+    const o = this._other;
+    const cat = o.list.find((c) => c.id === o.id);
+    if (!cat || !(await this._confirm({ title: `Remove “${cat.name}”?`, body: "<p>Only the catalog is removed. Books you downloaded from it stay in your library.</p>", ok: "Remove" }))) return;
+    try {
+      await this._ws({ type: "kiwix/catalog_remove", catalog: cat.id });
+    } catch (err) { this._toast(err.message, true); return; }
+    o.id = ""; o.books = null; o.error = "";
+    await this._initOther();
+  }
+
+  _renderOther() {
+    const el = this._view()?.querySelector("#othercard");
+    const o = this._other;
+    if (!el || !o) return;
+    const box = el.querySelector("#otherurl");
+    if (box) o.url = box.value;
+    const list = o.list || [];
+    const cat = list.find((c) => c.id === o.id);
+    const hasStreet = list.some((c) => c.type === "streetzim");
+    el.innerHTML = `<div class="card"><h2>Other catalogs</h2>
+      <div class="sub" style="margin-bottom:14px">Add a list published by someone else, or by your own server, with an <b>http</b> or <b>https</b> address: a Kiwix (OPDS) catalog, the StreetZim map list, or a web folder that links to <b>.zim</b> files.</div>
+      <form class="row-form" id="other-form">
+        <div class="searchbox" style="min-width:240px">${icon("search")}<input id="otherurl" placeholder="http://192.168.1.10:8000/zim/" aria-label="Catalog address" value="${esc(o.url)}" autocomplete="off"></div>
+        <button class="btn" ${o.adding ? "disabled" : ""}>${o.adding ? "Checking…" : "Add"}</button></form>
+      ${o.list && !hasStreet ? `<div class="sub" style="margin-top:12px">Maps with street search are published by StreetZim, a separate project. <button class="btn quiet" id="addstreet">Add StreetZim maps</button></div>` : ""}
+      ${list.length ? `<div class="chips" style="margin-top:14px">${list.map((c) => `<button class="chip ${c.id === o.id ? "on" : ""}" data-other="${esc(c.id)}" aria-pressed="${c.id === o.id}">${esc(c.name)}</button>`).join("")}</div>` : ""}
+      ${cat ? `<div class="sub" style="margin-top:10px;overflow-wrap:anywhere">${esc(cat.url)} <button class="btn quiet" id="otherremove">Remove catalog</button></div>
+        ${/^http:/i.test(cat.url) ? `<div class="warn">${HTTP_WARNING}</div>` : ""}` : ""}
+    </div>`;
+    el.querySelector("#other-form").addEventListener("submit", (e) => { e.preventDefault(); this._addOther(el.querySelector("#otherurl").value); });
+    el.querySelector("#addstreet")?.addEventListener("click", () => this._addOther(STREETZIM_LIST));
+    el.querySelectorAll("[data-other]").forEach((b) => b.addEventListener("click", () => this._loadOther(b.dataset.other)));
+    el.querySelector("#otherremove")?.addEventListener("click", () => this._removeOther());
+    this._renderOtherBooks();
+  }
+
+  _renderOtherBooks() {
+    const el = this._view()?.querySelector("#otherbooks");
+    const o = this._other;
+    if (!el || !o) return;
+    if (!o.id) { el.innerHTML = ""; return; }
+    if (o.loading) { el.innerHTML = `<div class="card empty">Reading the catalog…</div>`; return; }
+    if (o.error || !o.books) { el.innerHTML = o.error ? `<div class="card err">${esc(o.error)}</div>` : ""; return; }
+    const had = new Set((this._lib?.books || []).map((b) => b.file));
+    const words = o.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = o.books.filter((r) => words.every((w) => `${r.title} ${r.file}`.toLowerCase().includes(w)));
+    const list = found.slice(0, o.shown).map((r) => ({ ...r, installed: had.has(r.file) }));
+    const downloads = this._lib?.downloads || {};
+    const free = this._lib?.sources?.[0]?.free_bytes;
+    const picked = [...o.picked.values()].filter((r) => !had.has(r.file) && this._canPick(r));
+    const size = picked.reduce((sum, r) => sum + r.size_bytes, 0);
+    const box = el.querySelector("#otherq");
+    const hadFocus = box && this.shadowRoot.activeElement === box;
+    el.innerHTML = `<div class="searchbox" style="margin-bottom:10px">${icon("search")}<input id="otherq" placeholder="Filter ${o.books.length} books" aria-label="Filter this catalog" value="${esc(o.q)}" autocomplete="off"></div>
+      ${this._listRunHtml()}
+      ${picked.length ? `<div class="bulk"><span>${picked.length} selected${size ? `, ${fmtBytes(size)}` : ""}</span><button class="btn" id="othergetpicked">Download selected</button><button class="btn quiet" id="otherunpick">Clear</button></div>` : ""}
+      ${list.length ? `<div class="card">${list.map((r, i) => {
+        const p = downloads[r.file] || (this._busy[r.file] ? { bytes: 0, total: 0 } : null);
+        const tooBig = free != null && r.size_bytes && r.size_bytes + FREE_SPACE_MARGIN > free;
+        let action;
+        if (r.installed) action = `<span class="badge ok">${icon("check", 14)}Installed</span>`;
+        else if (p) action = `<span class="pct" data-pct="${esc(r.file)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span> ${this._stopBtn(r.file, downloads[r.file])}`;
+        else if (this._lib?.pack?.waiting?.includes(r.file)) action = `<span class="badge">Queued</span>`;
+        else action = `<button class="btn" data-odl="${i}" ${tooBig ? "disabled" : ""}>${icon("download", 18)}${this._lib?.failed?.[r.file] ? "Retry" : "Download"}</button>`;
+        const pick = !r.installed && this._canPick(r)
+          ? `<input type="checkbox" class="pick" data-opick="${i}" aria-label="Select ${esc(r.title)}" ${o.picked.has(r.file) ? "checked" : ""}>`
+          : `<span class="pick none"></span>`;
+        return `<div class="item">${pick}${tile(r.title, 48)}<div class="body">
+            <div class="t">${esc(r.title)}</div>
+            ${r.summary ? `<div class="d">${esc(r.summary)}</div>` : ""}
+            <div class="m"><span><b>${r.size_bytes ? fmtBytes(r.size_bytes) : "size unknown"}</b></span>${r.date ? `<span>${esc(r.date)}</span>` : ""}<span style="overflow-wrap:anywhere">${esc(r.file)}</span></div>
+            ${p && !r.installed ? `<div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
+              <div class="m"><span data-label>${progressText(p)}</span></div>` : ""}
+            ${!p && !r.installed && this._lib?.failed?.[r.file] ? `<div class="warn">The last download did not finish: ${esc(this._lib.failed[r.file].error)}</div>` : ""}
+            ${tooBig && !r.installed && !p ? `<div class="warn">Larger than the free space (${fmtBytes(free)}).</div>` : ""}
+          </div><div class="act">${action}</div></div>`;
+      }).join("")}</div>` : `<div class="card empty">Nothing matches.</div>`}
+      ${found.length > list.length ? `<div style="text-align:center;margin:14px 0"><button class="btn quiet" id="othermore">Show more (${found.length - list.length} left)</button></div>` : ""}`;
+    const q = el.querySelector("#otherq");
+    if (hadFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    q.addEventListener("input", () => { o.q = q.value; o.shown = OTHER_PAGE; this._renderOtherBooks(); });
+    el.querySelector("[data-stoplist]")?.addEventListener("click", () => this._cancelPack());
+    el.querySelector("#othermore")?.addEventListener("click", () => { o.shown += OTHER_PAGE; this._renderOtherBooks(); });
+    el.querySelectorAll("[data-odl]").forEach((b) => b.addEventListener("click", () => this._download(list[b.dataset.odl])));
+    el.querySelectorAll("[data-opick]").forEach((b) => b.addEventListener("change", () => {
+      const r = list[b.dataset.opick];
+      if (b.checked) o.picked.set(r.file, r); else o.picked.delete(r.file);
+      this._renderOtherBooks();
+      this._view().querySelector(`[data-opick="${b.dataset.opick}"]`)?.focus();
+    }));
+    el.querySelector("#othergetpicked")?.addEventListener("click", async () => { await this._downloadMany(picked); this._renderOtherBooks(); });
+    el.querySelector("#otherunpick")?.addEventListener("click", () => { o.picked.clear(); this._renderOtherBooks(); });
+    this._updateProgress();
   }
 
   /* ---------- Read: shelf of books, optional search ---------- */
@@ -1691,66 +1865,84 @@ class KiwixPanel extends HTMLElement {
     return last && last.path && last.path !== book.main_path ? last : null;
   }
 
-  // Scripts are off unless the person turned them on for this book (see script_mode.py for how it is walled off).
-  _scriptBooks() {
-    try { return JSON.parse(localStorage.getItem("kiwix.scripts") || "[]"); } catch { return []; }
+  /* What a book may do. Scripts are off until the person allows them, and location is a second permission on top
+   * (a script that knows where you are could send it elsewhere, see the known limit in script_mode.py; the frame
+   * gets it only by `allow`). "Once" lasts while the book stays open; "always" and "don't allow" are remembered
+   * in this browser. */
+  _books(key) {
+    try { return JSON.parse(localStorage.getItem(key) || "[]"); } catch { return []; }
   }
 
-  _setScripts(bookId, on) {
-    const list = this._scriptBooks().filter((id) => id !== bookId);
+  _listBook(key, bookId, on) {
+    const list = this._books(key).filter((id) => id !== bookId);
     if (on) list.push(bookId);
-    try { localStorage.setItem("kiwix.scripts", JSON.stringify(list)); } catch { /* storage may be blocked */ }
+    try { localStorage.setItem(key, JSON.stringify(list)); } catch { /* storage may be blocked */ }
   }
 
+  // answer: "always", "never", or null to forget what was decided
+  _remember(kind, bookId, answer) {
+    this._listBook(`kiwix.${kind}`, bookId, answer === "always");
+    this._listBook(`kiwix.${kind}No`, bookId, answer === "never");
+  }
+
+  _refused(kind, bookId) {
+    return this._books(`kiwix.${kind}No`).includes(bookId);
+  }
+
+  // Ask, apply the answer, and reload the book if something was allowed. kind: "scripts" | "location".
+  async _askPermission(kind, onLoad = false) {
+    const r = this._reader;
+    if (!r || this._asking) return;
+    if (kind === "location" && !window.isSecureContext) { this._toast("Your browser only shares a location with an https:// Home Assistant address.", true); return; }
+    const title = esc(r.book.title);
+    const text = kind === "scripts" ? {
+      title: `Run scripts in “${r.book.title}”?`,
+      body: `<p>${onLoad ? "This page needs the book's own scripts to work." : "Some books, such as maps, only work when their own scripts run."} Scripts are programs written by whoever made the book.</p>
+             <p><b>The risk:</b> they run walled off from Home Assistant, your sign-in and your other books, but while you are online a badly behaved one could still send information to another website, or show you something misleading. Allow this only for books from a source you trust.</p>`,
+    } : {
+      title: `Let “${r.book.title}” use your location?`,
+      body: `<p>The scripts in ${title} will be able to read where this device is, for example to show you on a map.</p>
+             <p><b>The risk:</b> while you are online, a book could send your location to someone else. Allow this only for books from a source you trust.</p>
+             <p>Your browser or app may ask for permission as well.</p>`,
+    };
+    this._asking = true;
+    const answer = await this._choose({
+      ...text,
+      body: `${text.body}<p class="sub">“Always allow” lasts until you turn it off with the button above the page.</p>`,
+      choices: [["never", "Don't allow", "quiet"], ["once", "Allow once", "quiet"], ["always", "Always allow", ""]],
+    });
+    this._asking = false;
+    if (!answer || this._reader !== r) return; // closed without answering: ask again another time
+    if (answer === "never") { this._remember(kind, r.book.id, "never"); return; }
+    this._remember(kind, r.book.id, answer === "always" ? "always" : null);
+    r.once[kind] = answer === "once";
+    await this._reopen();
+  }
+
+  async _reopen() {
+    const r = this._reader;
+    const cur = r.hist[r.idx];
+    await this._openBook(r.book, cur ? cur.path : "", r.once);
+  }
+
+  // The buttons above an open book.
   async _toggleScripts() {
     const r = this._reader;
     if (!r) return;
-    const on = !r.scripts;
-    if (on) {
-      const ok = await this._confirm({
-        title: `Turn scripts on for “${r.book.title}”?`,
-        body: `<p>Some books, such as maps, only work when their own scripts run.</p>
-          <p>The scripts run walled off: they cannot reach your Home Assistant, its sign-in or your other books. Turn them on only for books from a source you trust.</p>`,
-        ok: "Turn on",
-      });
-      if (!ok || this._reader !== r) return;
-    }
-    this._setScripts(r.book.id, on);
-    if (!on) this._setLocation(r.book.id, false); // turning scripts on again should not quietly bring location back
-    const cur = r.hist[r.idx];
-    await this._openBook(r.book, cur ? cur.path : "");
-  }
-
-  /* Location is a second switch, for one book at a time and only with its scripts on: a script that knows where
-   * you are could send it elsewhere (see the known limit in script_mode.py). The frame gets it only by `allow`. */
-  _locationBooks() {
-    try { return JSON.parse(localStorage.getItem("kiwix.location") || "[]"); } catch { return []; }
-  }
-
-  _setLocation(bookId, on) {
-    const list = this._locationBooks().filter((id) => id !== bookId);
-    if (on) list.push(bookId);
-    try { localStorage.setItem("kiwix.location", JSON.stringify(list)); } catch { /* storage may be blocked */ }
+    if (!r.scripts) return this._askPermission("scripts");
+    this._remember("scripts", r.book.id, "never");
+    this._remember("location", r.book.id, null); // turning scripts on again must not quietly bring location back
+    r.once = {};
+    await this._reopen();
   }
 
   async _toggleLocation() {
     const r = this._reader;
     if (!r?.scripts) return;
-    const on = !r.location;
-    if (on) {
-      if (!window.isSecureContext) { this._toast("Your browser only shares a location with an https:// Home Assistant address.", true); return; }
-      const ok = await this._confirm({
-        title: `Let “${r.book.title}” use your location?`,
-        body: `<p>The book's scripts will be able to read where this device is, for example to show you on a map.</p>
-          <p>A book could also send your location elsewhere while you are online. Turn this on only for books from a source you trust.</p>
-          <p>Your browser or app may ask for permission as well.</p>`,
-        ok: "Turn on",
-      });
-      if (!ok || this._reader !== r) return;
-    }
-    this._setLocation(r.book.id, on);
-    const cur = r.hist[r.idx];
-    await this._openBook(r.book, cur ? cur.path : "");
+    if (!r.location) return this._askPermission("location");
+    this._remember("location", r.book.id, "never");
+    r.once.location = false;
+    await this._reopen();
   }
 
   // Scripts-off pages that plainly need them: little or no text, and a script meant to draw the page.
@@ -1767,6 +1959,11 @@ class KiwixPanel extends HTMLElement {
       if (rel != null) this._record(rel, String(m.title || "").slice(0, 200));
     } else if (m.type === "key") {
       this._onKey({ key: String(m.key), altKey: !!m.alt, target: r.frame, preventDefault() {} });
+    } else if (m.type === "wants-location") { // the book asked, and we had not let it
+      if (!r.location && !r.offeredLocation && window.isSecureContext && !this._refused("location", r.book.id)) {
+        r.offeredLocation = true;
+        this._askPermission("location");
+      }
     } else if (m.type === "external" && /^https?:\/\//i.test(m.url)) {
       const url = String(m.url);
       const ok = await this._confirm({ title: "Open this link in a new tab?", body: `<p><code>${esc(url.slice(0, 300))}</code></p>`, ok: "Open" });
@@ -1786,9 +1983,9 @@ class KiwixPanel extends HTMLElement {
     try { return decodeURIComponent(m[1]) === bookId ? decodeURIComponent(m[2]) : null; } catch { return null; }
   }
 
-  async _openBook(book, path = "") {
-    const reader = { book, hist: [], idx: -1, start: path, pending: false, frame: null, scripts: this._scriptBooks().includes(book.id) ? {} : null };
-    reader.location = !!reader.scripts && this._locationBooks().includes(book.id);
+  async _openBook(book, path = "", once = {}) {
+    const reader = { book, hist: [], idx: -1, start: path, pending: false, frame: null, once, scripts: once.scripts || this._books("kiwix.scripts").includes(book.id) ? {} : null };
+    reader.location = !!reader.scripts && !!(once.location || this._books("kiwix.location").includes(book.id));
     try {
       await this._ensureSession(reader);
     } catch (err) { this._toast(err.message, true); return; }
@@ -1836,7 +2033,12 @@ class KiwixPanel extends HTMLElement {
       doc.addEventListener("keydown", (e) => this._onKey(e));
     }
     const hint = this._view().querySelector("#scripthint");
-    if (hint) hint.hidden = !this._needsScripts(doc);
+    const needs = this._needsScripts(doc);
+    if (hint) hint.hidden = !needs;
+    if (needs && !r.offered && !this._refused("scripts", r.book.id)) {
+      r.offered = true; // once per opening: the bar stays for later
+      this._askPermission("scripts", true);
+    }
     this._record(rel, (doc?.title || "").trim());
   }
 
