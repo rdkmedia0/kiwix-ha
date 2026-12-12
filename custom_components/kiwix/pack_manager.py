@@ -251,9 +251,10 @@ async def _run_pack(hass: HomeAssistant, entry: KiwixConfigEntry) -> None:
             if name in data.downloads:  # something else is already fetching this file
                 continue
             data.downloads[name] = {"bytes": 0, "total": 0}
-            if await _run_download(hass, data, item.url, name, folder, quiet=True):
+            result = await _run_download(hass, data, item.url, name, folder, quiet=True)
+            if result:
                 ok += 1
-            else:
+            elif result is False:  # None: the person stopped this one, the list goes on without it
                 failed.append(name)
             data.pack.update(done=ok, failed=list(failed))
             _fire(hass, data)

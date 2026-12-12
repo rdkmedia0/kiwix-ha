@@ -454,6 +454,10 @@ class KiwixPanel extends HTMLElement {
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })));
     this.shadowRoot.querySelectorAll("nav button").forEach((b) =>
       b.addEventListener("click", () => { this._tab = b.dataset.tab; this._render(); }));
+    this.shadowRoot.addEventListener("click", (e) => {
+      const stop = e.target.closest?.("[data-stopdl]");
+      if (stop) this._stopDownload(stop.dataset.stopdl);
+    });
     this._built = true;
     this._render();
   }
@@ -522,7 +526,8 @@ class KiwixPanel extends HTMLElement {
     }
     if (this._lib) delete this._lib.downloads[d.file];
     const isUpdate = Object.values(this._lib?.updating || {}).some((u) => u.file === d.file);
-    if (!this._lib?.pack && !isUpdate) this._toast(d.ok ? `${d.file} is ready to read` : `Download failed: ${d.error}`, !d.ok);
+    if (d.stopped) this._toast(isUpdate ? "Update stopped" : `Stopped ${d.file}. Retry it from the Library.`);
+    else if (!this._lib?.pack && !isUpdate) this._toast(d.ok ? `${d.file} is ready to read` : `Download failed: ${d.error}`, !d.ok);
     if (d.ok && this._catalog) this._catalog.results.forEach((r) => { if (r.file === d.file) r.installed = true; });
     this._loadLibrary();
   }
@@ -741,7 +746,7 @@ class KiwixPanel extends HTMLElement {
       return `<div class="item"><div class="body"><div class="t">${esc(label)}</div>
         <div class="bar ${p && p.total ? "" : "wait"}" data-progress="${esc(name)}"><div style="width:${pct}%"></div></div>
         <div class="m"><span data-label>${progressText(p)}</span></div></div>
-        <div class="act"><span class="pct" data-pct="${esc(name)}">${p && p.total ? pct + "%" : ""}</span></div></div>`;
+        <div class="act"><span class="pct" data-pct="${esc(name)}">${p && p.total ? pct + "%" : ""}</span> ${this._stopBtn(name, p)}</div></div>`;
     };
     const rows = [
       ...updating.map(([id, u]) => row(u.file, `Updating ${lib.books.find((b) => b.id === id)?.title || id} to ${u.to}`, lib.downloads[u.file])),
@@ -755,6 +760,17 @@ class KiwixPanel extends HTMLElement {
     el.querySelector("[data-stoplist]")?.addEventListener("click", () => this._cancelPack());
     el.querySelectorAll("[data-retry]").forEach((b) => b.addEventListener("click", () => this._retryDownload(failed[b.dataset.retry][0])));
     el.querySelectorAll("[data-drop]").forEach((b) => b.addEventListener("click", () => this._dropDownload(failed[b.dataset.drop][0])));
+  }
+
+  async _stopDownload(file) {
+    try {
+      await this._ws({ type: "kiwix/download_stop", file });
+    } catch (err) { this._toast(err.message, true); }
+  }
+
+  /** The Stop button of a running download; nothing once the file has arrived and is being added. */
+  _stopBtn(file, p) {
+    return !p || p.phase === "adding" ? "" : `<button class="btn quiet" data-stopdl="${esc(file)}" aria-label="Stop downloading ${esc(file)}">Stop</button>`;
   }
 
   async _retryDownload(file) {
@@ -1047,7 +1063,7 @@ class KiwixPanel extends HTMLElement {
       const fl = flavourOf(r.file);
       let action;
       if (r.installed) action = `<span class="badge ok">${icon("check", 14)}Installed</span>`;
-      else if (p) action = `<span class="pct" data-pct="${esc(r.file)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span>`;
+      else if (p) action = `<span class="pct" data-pct="${esc(r.file)}">${p.total ? Math.floor((p.bytes * 100) / p.total) + "%" : ""}</span> ${this._stopBtn(r.file, downloads[r.file])}`;
       else if (this._lib?.pack?.waiting?.includes(r.file)) action = `<span class="badge">Queued</span>`;
       else action = `<button class="btn" data-dl="${i}" ${tooBig ? "disabled" : ""}>${icon("download", 18)}${this._lib?.failed?.[r.file] ? "Retry" : "Download"}</button>`;
       const pick = this._canPick(r)
@@ -1318,7 +1334,7 @@ class KiwixPanel extends HTMLElement {
         ${r.already_have && !r.file_exists ? `<div class="warn">You already have “${esc(r.already_have.title)}” (${esc(r.already_have.file)}), which looks like the same book, possibly another date. Downloading adds a second copy.</div>` : ""}
         ${!r.fits ? `<div class="warn">Not enough free space for this file.</div>` : ""}
         ${busy ? `<div class="bar ${busy.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${busy.total ? Math.floor((busy.bytes * 100) / busy.total) : 0}%"></div></div>
-            <div class="sub" data-label>${busy.total ? `${fmtBytes(busy.bytes)} of ${fmtBytes(busy.total)}` : "Starting…"}</div>`
+            <div class="sub" data-label>${busy.total ? `${fmtBytes(busy.bytes)} of ${fmtBytes(busy.total)}` : "Starting…"}</div>${this._stopBtn(r.file, busy)}`
           : installedNow ? `<span class="badge ok">${icon("check", 14)}In your library</span>`
           : `<button class="btn" id="linkgo" ${blocked || !r.fits ? "disabled" : ""}>${icon("download", 18)}${r.already_have ? "Download anyway" : "Download"}</button>`}
       </div>`;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import patch
 
@@ -136,3 +137,68 @@ async def test_an_old_file_name_offers_the_current_one_and_says_so(hass_ws_clien
     res = (await ws.receive_json())["result"]
     assert [r["file"] for r in res["results"]] == ["wikipedia_en_all_maxi_2026-08.zim"]
     assert "2024-01.zim is not in the catalog" in res["note"]
+
+
+def _hanging(started: asyncio.Event, hang: str = "moons"):
+    """A download that writes part of the file and then never finishes (for books whose name starts with `hang`)."""
+
+    async def download(hass, session, url, folder, progress=None, checking=None):
+        name = url.rsplit("/", 1)[-1]
+        if name.startswith(hang):
+            Path(folder, name + ".part").write_bytes(b"half")
+            started.set()
+            await asyncio.Event().wait()
+        await hass.async_add_executor_job(_make_zim, Path(folder), name.removesuffix(".zim"), {"Page": "<p>x</p>"})
+
+    return download
+
+
+async def _stop(ws, file: str = "moons_2026-12.zim") -> dict:
+    await ws.send_json_auto_id({"type": "kiwix/download_stop", "file": file})
+    return await ws.receive_json()
+
+
+async def test_a_download_can_be_stopped_and_carried_on_later(hass, hass_ws_client, lib) -> None:  # noqa: F811
+    ws = await hass_ws_client()
+    started = asyncio.Event()
+    with patch.object(manager, "async_download", _hanging(started)):
+        await ws.send_json_auto_id({"type": "kiwix/download", "url": URL})
+        assert (await ws.receive_json())["success"]
+        await started.wait()
+        assert (await _stop(ws))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+    res = await _library(ws)
+    assert res["downloads"] == {} and res["failed"]["moons_2026-12.zim"]["error"] == manager.STOPPED
+    assert Path(res["failed"]["moons_2026-12.zim"]["folder"], "moons_2026-12.zim.part").exists()  # kept, to resume
+    assert (await _stop(ws))["success"] is False  # nothing left to stop
+    with patch.object(manager, "async_download", _fake([], [])):
+        await ws.send_json_auto_id({"type": "kiwix/download_retry", "file": "moons_2026-12.zim"})
+        assert (await ws.receive_json())["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert "moons_2026-12.zim" in [b["file"] for b in (await _library(ws))["books"]]
+
+
+async def test_stopping_one_book_of_a_list_goes_on_with_the_next(hass, hass_ws_client, lib) -> None:  # noqa: F811
+    ws = await hass_ws_client()
+    started = asyncio.Event()
+    books = [{"url": URL}, {"url": "https://dl.example.org/zim/stars_2026-12.zim"}]
+    with patch.object(manager, "async_download", _hanging(started)):
+        await ws.send_json_auto_id({"type": "kiwix/download_many", "books": books})
+        assert (await ws.receive_json())["success"]
+        await started.wait()
+        assert (await _stop(ws))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+    res = await _library(ws)
+    assert res["pack"] is None and "stars_2026-12.zim" in [b["file"] for b in res["books"]]
+    assert list(res["failed"]) == ["moons_2026-12.zim"]
+
+
+async def test_a_stopped_update_leaves_no_partial_file(hass, hass_ws_client, lib, tmp_path) -> None:  # noqa: F811
+    data = hass.config_entries.async_loaded_entries("kiwix")[0].runtime_data
+    started = asyncio.Event()
+    with patch.object(manager, "async_download", _hanging(started)):
+        run = hass.async_create_task(manager._run_download(hass, data, URL, "moons_2026-12.zim", str(tmp_path), quiet=True, keep=False))
+        await started.wait()
+        manager.stop_download(hass, "moons_2026-12.zim")
+        assert await run is None
+    assert not (tmp_path / "moons_2026-12.zim.part").exists() and data.downloads == {}

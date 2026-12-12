@@ -112,7 +112,10 @@ async def _run_update(hass: HomeAssistant, entry: KiwixConfigEntry, book: Book, 
     ok = False
     error = ""
     try:
-        if await _run_download(hass, data, offer.url, offer.file, folder, quiet=True, keep=False):
+        result = await _run_download(hass, data, offer.url, offer.file, folder, quiet=True, keep=False)
+        if result is None:  # stopped by the person: the old book is untouched and there is nothing to report
+            error = "Update stopped. The old version was kept."
+        elif result:
             arrived = any(Path(b.path).name == offer.file for b in await data.backend.async_list_books())
             if arrived:
                 try:
@@ -133,6 +136,8 @@ async def _run_update(hass: HomeAssistant, entry: KiwixConfigEntry, book: Book, 
         data.updating.pop(book.id, None)
         data.downloads.pop(offer.file, None)
     hass.bus.async_fire(EVENT_UPDATE_FINISHED, {"book": book.id, "file": offer.file, "ok": ok, "error": error})
+    if result is None:
+        return
     persistent_notification.async_create(
         hass,
         f"{book.title} updated to {_month(offer.date)}." + (f" {error}" if error else "")

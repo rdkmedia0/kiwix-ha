@@ -41,6 +41,8 @@ class KiwixData:
     pack: dict[str, Any] | None = None  # the one-at-a-time download list in progress, if any (see pack_manager.py)
     pack_queue: list[Any] = field(default_factory=list)  # its books, in order
     pack_task: Any = None
+    transfers: dict[str, asyncio.Task] = field(default_factory=dict)  # file -> the part of a download that can be stopped
+    stopping: set[str] = field(default_factory=set)  # files the person pressed Stop on
     queue: DownloadQueue | None = None  # unfinished downloads, kept across restarts (see download_queue.py)
 
 
@@ -206,10 +208,23 @@ def start_download(hass: HomeAssistant, url: str, folder: str | None) -> dict[st
     return {"started": True, "file": name, "folder": target}
 
 
+STOPPED = "Stopped by you. Retry carries on from where it was."
+
+
+def stop_download(hass: HomeAssistant, name: str) -> None:
+    """Stop one running download. What has arrived is kept, unless it was an update (the old book stays)."""
+    data = get_entry(hass).runtime_data
+    transfer = data.transfers.get(name)
+    if transfer is None or transfer.done():
+        raise ServiceValidationError(f"{name} is not downloading, or has already arrived")
+    data.stopping.add(name)
+    transfer.cancel()
+
+
 async def _run_download(
     hass: HomeAssistant, data: KiwixData, url: str, name: str, folder: str, quiet: bool = False, keep: bool = True
-) -> bool:
-    """Download one book. Returns True on success; failures are reported, not raised.
+) -> bool | None:
+    """Download one book. True on success, False on failure (reported, not raised), None when the person stopped it.
 
     A passing problem (lost connection, server error) is retried after a pause. With `keep`, a download that still
     fails, or is cut off by a restart, stays in the queue so the person can retry it.
@@ -229,9 +244,9 @@ async def _run_download(
         data.downloads[name] = {**data.downloads.get(name, {"bytes": 0, "total": 0}), "phase": step}
         hass.bus.async_fire(EVENT_DOWNLOAD_PROGRESS, {"file": name, **data.downloads[name]})
 
-    def finish(ok: bool, error: str = "") -> None:
-        hass.bus.async_fire(EVENT_DOWNLOAD_FINISHED, {"file": name, "ok": ok, "error": error})
-        if quiet:  # a pack download reports once, at the end
+    def finish(ok: bool, error: str = "", stopped: bool = False) -> None:
+        hass.bus.async_fire(EVENT_DOWNLOAD_FINISHED, {"file": name, "ok": ok, "error": error, **({"stopped": True} if stopped else {})})
+        if quiet or stopped:  # a pack download reports once, at the end
             return
         if ok:
             persistent_notification.async_create(
@@ -254,7 +269,8 @@ async def _run_download(
             data.queue.add(name, url, folder)
         else:
             data.queue.remove(name)
-    try:
+    async def transfer() -> None:
+        nonlocal last_bucket
         for attempt in range(len(RETRY_DELAYS) + 1):
             try:
                 await async_download(hass, async_get_clientsession(hass), url, folder, progress, lambda: phase("part"))
@@ -268,12 +284,33 @@ async def _run_download(
                 last_bucket = -1  # so the first new progress clears the "trying again" notice at once
                 hass.bus.async_fire(EVENT_DOWNLOAD_PROGRESS, {"file": name, **data.downloads[name]})
                 await asyncio.sleep(delay)
+
+    data.stopping.discard(name)
+    task = data.transfers[name] = asyncio.create_task(transfer(), name=f"kiwix transfer {name}")
+    try:
+        await task  # cancelling this whole download (shutdown, stopping a list) cancels the transfer too
+        data.transfers.pop(name, None)
         phase("adding")
         await data.backend.async_rescan()
+    except asyncio.CancelledError:
+        data.transfers.pop(name, None)
+        if name not in data.stopping:
+            raise  # not the Stop button: shutdown, a reload, or the whole list being stopped
+        data.stopping.discard(name)
+        data.downloads.pop(name, None)
+        if keep and data.queue:
+            data.queue.fail(name, STOPPED)
+        else:  # an update: nothing would ever offer this partial file again
+            part = os.path.join(folder, name + ".part")
+            await hass.async_add_executor_job(lambda: os.remove(part) if os.path.isfile(part) else None)
+        finish(False, STOPPED, stopped=True)
+        return None
     except DownloadError as err:
+        data.transfers.pop(name, None)
         _LOGGER.warning("Download of %s failed: %s", name, err)
         return failed(str(err))
     except Exception:
+        data.transfers.pop(name, None)
         _LOGGER.exception("Unexpected error downloading %s", name)
         return failed("unexpected error, see the Home Assistant log")
     data.downloads.pop(name, None)

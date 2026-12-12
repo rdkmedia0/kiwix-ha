@@ -27,7 +27,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
         ws_library, ws_catalog, ws_download, ws_delete, ws_search, ws_article, ws_reader_session,
         ws_packs, ws_pack_plan, ws_pack_start, ws_pack_cancel, ws_url_check, ws_updates, ws_update_book,
         ws_voice, ws_voice_install, ws_catalog_filters, ws_documents, ws_retry_download, ws_dismiss_download,
-        ws_download_many,
+        ws_download_many, ws_stop_download,
     ):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(KiwixContentView())
@@ -136,6 +136,19 @@ _PICKED = vol.Schema(
 def ws_download_many(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Download several books from the catalog, one at a time."""
     _run(hass, connection, msg, pack_manager.start_many(hass, msg["books"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "kiwix/download_stop", vol.Required("file"): str})
+@callback
+def ws_stop_download(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Stop one running download, keeping what has arrived."""
+
+    async def run() -> dict[str, Any]:
+        manager.stop_download(hass, msg["file"])
+        return {}
+
+    _run(hass, connection, msg, run())
 
 
 @websocket_api.require_admin
