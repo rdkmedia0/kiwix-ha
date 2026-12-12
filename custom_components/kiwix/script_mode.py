@@ -25,9 +25,9 @@ SANDBOX = "allow-scripts allow-forms"  # also the panel iframe's sandbox attribu
 
 def headers(origin: str, token: str) -> dict[str, str]:
     """Response headers for a script-mode token. `origin` must match ORIGIN."""
-    host = origin.split("://", 1)[1]
-    # 'self' means nothing to an opaque origin, so name the path. A source written with http:// also allows https.
-    src = f"http://{host}/api/kiwix/r/{token}/"
+    # 'self' means nothing to an opaque origin, so name the path, with the panel's own scheme: browsers do not let an
+    # http:// source with a port number cover https, which left every script and style blocked (a blank page).
+    src = f"{origin}/api/kiwix/r/{token}/"
     csp = (
         f"default-src 'none'; script-src {src} 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; "
         f"style-src {src} 'unsafe-inline'; img-src {src} data: blob:; font-src {src} data:; media-src {src} blob:; "

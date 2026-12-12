@@ -72,3 +72,11 @@ def test_the_bridge_goes_first_and_keeps_the_page() -> None:
     assert page.index(b"m.kiwix=1") < page.index(b"a.js")
     assert page.startswith(b"<!DOCTYPE html><html><head lang='en'><script>")
     assert script_mode.add_bridge(b"<p>\xff</p>").endswith(b"<p>\xff</p>")
+
+
+@pytest.mark.parametrize("origin", ["https://ha.example:8123", "https://ha.example", "http://192.168.1.10:8123"])
+def test_the_policy_names_the_panels_own_scheme(origin: str) -> None:
+    # An http:// source did not cover https in a real browser: every script and style of the book was blocked.
+    csp = script_mode.headers(origin, "tok")["Content-Security-Policy"]
+    for directive in ("script-src", "style-src", "img-src", "font-src", "media-src", "connect-src", "worker-src", "frame-src", "form-action"):
+        assert f"{directive} {origin}/api/kiwix/r/tok/" in csp
