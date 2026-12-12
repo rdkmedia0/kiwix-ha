@@ -9,6 +9,7 @@ import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import unquote, urlparse
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
@@ -20,6 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 CHUNK = 1 << 20
 FREE_SPACE_MARGIN = 256 * 1024 * 1024
+FLUSH_BYTES = 64 * CHUNK  # how much may sit unwritten in memory before it is pushed to the disk
 _TIMEOUT = ClientTimeout(total=None, sock_connect=30, sock_read=120)
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+\.zim$")
 
@@ -47,12 +49,41 @@ def _free_bytes(folder: str) -> int:
     return shutil.disk_usage(folder).free
 
 
-def _hash_file(path: str) -> str:
+def _hash_file(path: str) -> hashlib._Hash:
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
         while chunk := fh.read(CHUNK):
             digest.update(chunk)
-    return digest.hexdigest()
+    return digest
+
+
+def _flush_to_disk(fh: BinaryIO) -> None:
+    """Write what is buffered and drop it from the page cache.
+
+    A book can be far bigger than the memory of the machine. Left alone, the system piles up unwritten data and
+    then stalls everything else (all of Home Assistant) while it catches up.
+    """
+    fh.flush()
+    getattr(os, "fdatasync", os.fsync)(fh.fileno())
+    if hasattr(os, "posix_fadvise"):
+        os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+class _Writer:
+    """Appends to the partial file, hashing as it goes so the finished file is not read back to check it."""
+
+    def __init__(self, fh: BinaryIO, digest: hashlib._Hash) -> None:
+        self.fh = fh
+        self.digest = digest
+        self._unflushed = 0
+
+    def write(self, chunk: bytes) -> None:
+        self.fh.write(chunk)
+        self.digest.update(chunk)
+        self._unflushed += len(chunk)
+        if self._unflushed >= FLUSH_BYTES:
+            _flush_to_disk(self.fh)
+            self._unflushed = 0
 
 
 async def _expected_sha256(session: ClientSession, url: str) -> str | None:
@@ -73,11 +104,13 @@ async def async_download(
     url: str,
     folder: str,
     progress: Callable[[int, int], None] | None = None,
+    checking: Callable[[], None] | None = None,
 ) -> str:
     """Download `url` into `folder`, returning the final path.
 
     Resumes a leftover `.part` file, refuses when disk space is short, verifies the
     published SHA-256 when there is one, and only then moves the file into place.
+    `checking` is called before the partial file is read back, which takes a while for a big one.
     """
     name = filename_from_url(url)
     final = os.path.join(folder, name)
@@ -85,19 +118,30 @@ async def async_download(
     if await hass.async_add_executor_job(os.path.exists, final):
         raise DownloadError(f"{name} is already in the library")
 
+    digest = hashlib.sha256()
     for attempt in range(2):
         existing = await hass.async_add_executor_job(lambda: os.path.getsize(part) if os.path.exists(part) else 0)
         headers = {"User-Agent": USER_AGENT}
+        digest = hashlib.sha256()
         if existing:
+            if checking:
+                checking()
+            digest = await hass.async_add_executor_job(_hash_file, part)
             headers["Range"] = f"bytes={existing}-"
         try:
             async with session.get(url, headers=headers, timeout=_TIMEOUT) as resp:
-                if resp.status == 416 and attempt == 0:  # stale partial file: start over
+                if resp.status == 416 and attempt == 0:
+                    # Nothing left to ask for: either the file is already whole (interrupted just before it
+                    # was moved into place) or the partial file is stale and we start over.
+                    if digest.hexdigest() == await _expected_sha256(session, url):
+                        break
                     await hass.async_add_executor_job(os.remove, part)
                     continue
                 if resp.status not in (200, 206):
                     raise DownloadError(f"Server answered {resp.status}", retryable=resp.status >= 500 or resp.status in (408, 429))
                 resumed = resp.status == 206
+                if not resumed:  # the server is sending the whole file again
+                    digest = hashlib.sha256()
                 length = int(resp.headers.get("Content-Length", 0))
                 start = existing if resumed else 0
                 total = start + length
@@ -113,9 +157,10 @@ async def async_download(
 
                 done = start
                 fh = await hass.async_add_executor_job(open, part, "ab" if resumed else "wb")
+                writer = _Writer(fh, digest)
                 try:
                     async for chunk in resp.content.iter_chunked(CHUNK):
-                        await hass.async_add_executor_job(fh.write, chunk)
+                        await hass.async_add_executor_job(writer.write, chunk)
                         done += len(chunk)
                         if progress:
                             progress(done, total)
@@ -131,8 +176,7 @@ async def async_download(
     if expected is None:
         _LOGGER.warning("No SHA-256 published for %s; skipping verification", name)
     else:
-        actual = await hass.async_add_executor_job(_hash_file, part)
-        if actual != expected:
+        if digest.hexdigest() != expected:
             await hass.async_add_executor_job(os.remove, part)
             raise DownloadError("Checksum mismatch; the partial file was deleted", retryable=True)
 

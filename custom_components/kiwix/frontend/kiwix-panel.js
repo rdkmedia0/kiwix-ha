@@ -43,8 +43,22 @@ const fmtBytes = (n) => {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
   return `${Math.max(1, Math.round(n / 1e6))} MB`;
 };
+const PHASES = { part: "Checking the part already downloaded…", adding: "Downloaded. Adding it to the library…" };
 const progressText = (p) =>
-  p?.retry ? `Connection lost. Trying again (${p.retry} of 2)…` : p?.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…";
+  PHASES[p?.phase] || (p?.retry ? `Connection lost. Trying again (${p.retry} of 2)…` : p?.total ? `${fmtBytes(p.bytes)} of ${fmtBytes(p.total)}` : "Starting…");
+const POLL_MS = 5000;
+// The installed books as plain text: file name and size, then the total.
+const libraryText = (books) => {
+  const sorted = [...books].sort((a, b) => a.folder.localeCompare(b.folder) || a.file.localeCompare(b.file));
+  const width = Math.max(0, ...sorted.map((b) => b.file.length));
+  const folders = [...new Set(sorted.map((b) => b.folder))];
+  const lines = folders.flatMap((f) => [
+    ...(folders.length > 1 ? [`${f}:`] : []),
+    ...sorted.filter((b) => b.folder === f).map((b) => `${b.file.padEnd(width)}  ${fmtBytes(b.size_bytes).padStart(9)}`),
+  ]);
+  const total = sorted.reduce((sum, b) => sum + b.size_bytes, 0);
+  return [...lines, "", `Total: ${sorted.length} ${sorted.length === 1 ? "file" : "files"}, ${total ? fmtBytes(total) : "0 MB"}`].join("\n");
+};
 const fmtMB = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
 
 const FLAVOURS = {
@@ -233,6 +247,9 @@ const STYLE = `
   .scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 16px; }
   .dialog { background: var(--card-background-color); color: var(--primary-text-color); border-radius: 16px; max-width: 460px; width: 100%;
             padding: 22px 22px 18px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  .dialog.wide { max-width: 720px; }
+  .textlist { width: 100%; box-sizing: border-box; resize: vertical; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 10px;
+              border: 1px solid var(--divider-color); border-radius: 10px; background: var(--secondary-background-color); color: var(--primary-text-color); }
   .dialog h2 { margin: 0 0 10px; font-size: 18px; font-weight: 500; line-height: 1.3; }
   .dlg-body p { margin: 0 0 10px; line-height: 1.5; font-size: 14px; color: var(--primary-text-color); }
   .dlg-body code { background: var(--secondary-background-color); border-radius: 6px; padding: 1px 6px; font-size: 13px; overflow-wrap: anywhere; }
@@ -340,6 +357,8 @@ class KiwixPanel extends HTMLElement {
     window.removeEventListener("message", this._messages);
     this._unsubs.forEach((u) => u());
     this._unsubs = [];
+    clearInterval(this._pollTimer);
+    this._hass?.connection.removeEventListener?.("ready", this._onReady);
     this._started = false;
   }
 
@@ -352,7 +371,29 @@ class KiwixPanel extends HTMLElement {
         .subscribeEvents((e) => this._onEvent(e), evt)
         .then((u) => (this._started ? this._unsubs.push(u) : u()));
     }
+    this._onReady = () => this._loadLibrary();
+    this._hass.connection.addEventListener?.("ready", this._onReady);
+    this._pollTimer = setInterval(() => this._poll(), POLL_MS);
     await this._loadLibrary();
+  }
+
+  // While something is downloading, ask now and then as well: an event lost on the way would leave a row stuck.
+  async _poll() {
+    const old = this._lib;
+    if (this._polling || !old || !(Object.keys(old.downloads).length || Object.keys(old.updating || {}).length || old.pack)) return;
+    this._polling = true;
+    try {
+      const lib = await this._ws({ type: "kiwix/library" });
+      if (this._lib !== old) return; // something newer arrived while we asked
+      const shape = (l) => JSON.stringify([Object.keys(l.downloads).sort(), Object.keys(l.updating || {}), l.pack?.current || "",
+        l.books.map((b) => b.id), Object.keys(l.failed || {}), Object.values(l.downloads).map((d) => d.phase || "")]);
+      if (shape(lib) === shape(old)) {
+        this._lib.downloads = lib.downloads;
+        this._updateProgress();
+      } else {
+        this._applyLibrary(lib);
+      }
+    } catch { /* offline: the "ready" event or the next tick tries again */ } finally { this._polling = false; }
   }
 
   _build() {
@@ -382,10 +423,17 @@ class KiwixPanel extends HTMLElement {
 
   async _loadLibrary() {
     try {
-      this._lib = await this._ws({ type: "kiwix/library" });
+      this._applyLibrary(await this._ws({ type: "kiwix/library" }));
     } catch (err) {
       this._toast(err.message || "Could not load the library", true);
+      this._render();
     }
+  }
+
+  _applyLibrary(lib) {
+    this._lib = lib;
+    const files = new Set(lib.books.map((b) => b.file));
+    this._catalog?.results.forEach((r) => { if (files.has(r.file)) r.installed = true; });
     // A book that was deleted or replaced by an update cannot stay open.
     if (this._reader && this._lib && !this._lib.books.some((b) => b.id === this._reader.book.id)) this._reader = null;
     // New or removed books change what can be updated, so look again (and only then).
@@ -419,7 +467,8 @@ class KiwixPanel extends HTMLElement {
       return;
     }
     if (e.event_type === "kiwix_download_progress") {
-      if (this._lib) this._lib.downloads[d.file] = { bytes: d.bytes, total: d.total, ...(d.retry ? { retry: d.retry } : {}) };
+      const { file, percent, ...state } = d;
+      if (this._lib) this._lib.downloads[file] = state;
       if (d.retry && !this._reader) this._render();
       this._updateProgress();
       return;
@@ -436,10 +485,11 @@ class KiwixPanel extends HTMLElement {
     const downloads = this._lib?.downloads || {};
     this.shadowRoot.querySelectorAll("[data-progress]").forEach((el) => {
       const p = downloads[el.dataset.progress];
-      if (!p || !p.total) return;
-      const pct = Math.floor((p.bytes * 100) / p.total);
-      el.classList.remove("wait");
-      el.firstElementChild.style.width = `${pct}%`;
+      if (!p) return;
+      if (p.total) {
+        el.classList.remove("wait");
+        el.firstElementChild.style.width = `${Math.floor((p.bytes * 100) / p.total)}%`;
+      }
       const label = el.parentElement.querySelector("[data-label]");
       if (label) label.textContent = progressText(p);
     });
@@ -629,7 +679,42 @@ class KiwixPanel extends HTMLElement {
     el.innerHTML = `<div class="card"><h2>Storage</h2>
       ${lib.sources.map((s) => `<div class="item"><div class="body"><div class="t">${esc(s.path)}</div>
         <div class="m ${s.available ? "" : "err"}">${s.available ? `${fmtBytes(s.free_bytes)} free` : "Not available (unplugged or unmounted?)"}</div></div></div>`).join("")}
-      <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div></div>`;
+      <div class="sub" style="margin-top:6px">Change folders in Settings → Devices &amp; services → Kiwix → Configure.</div>
+      ${lib.books.length ? `<div style="margin-top:10px"><button class="btn quiet" id="astext">List as text</button></div>` : ""}</div>`;
+    el.querySelector("#astext")?.addEventListener("click", () => this._showTextList());
+  }
+
+  _showTextList() {
+    const text = libraryText(this._lib.books);
+    const el = this.shadowRoot.querySelector("#dialog");
+    el.innerHTML = `<div class="scrim"><div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="dtitle">
+      <h2 id="dtitle">Installed books</h2>
+      <textarea class="textlist" readonly wrap="off" aria-label="Installed books with file sizes" rows="${Math.min(18, text.split("\n").length + 1)}">${esc(text)}</textarea>
+      <div class="dlg-btns"><button class="btn quiet" data-a="close">Close</button>
+        <button class="btn quiet" data-a="save">Save as file</button><button class="btn" data-a="copy">Copy</button></div></div></div>`;
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    const close = () => { el.innerHTML = ""; this.shadowRoot.removeEventListener("keydown", onKey, true); };
+    this.shadowRoot.addEventListener("keydown", onKey, true);
+    const area = el.querySelector("textarea");
+    el.querySelector('[data-a="close"]').addEventListener("click", close);
+    el.querySelector('[data-a="copy"]').addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        this._toast("List copied");
+      } catch {
+        area.select(); // no clipboard here: leave it selected for the person to copy
+        this._toast("Press Ctrl+C to copy the selected list", true);
+      }
+    });
+    el.querySelector('[data-a="save"]').addEventListener("click", () => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([text + "\n"], { type: "text/plain" }));
+      link.download = "kiwix-library.txt";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    el.querySelector(".scrim").addEventListener("click", (e) => { if (e.target === e.currentTarget) close(); });
+    el.querySelector('[data-a="copy"]').focus();
   }
 
   /* ---------- Get content: three clearly named places ----------

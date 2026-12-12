@@ -21,7 +21,7 @@ URL = "https://dl.example.org/zim/moons_2026-12.zim"
 def _fake(failures: list[DownloadError], calls: list[str]):
     """Stands in for the downloader: fails with each of `failures` in turn, then writes a real book."""
 
-    async def download(hass, session, url, folder, progress=None):
+    async def download(hass, session, url, folder, progress=None, checking=None):
         calls.append(url)
         if failures:
             Path(folder, "moons_2026-12.zim.part").write_bytes(b"half")

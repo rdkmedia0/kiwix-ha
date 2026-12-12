@@ -36,7 +36,7 @@ RETRY_DELAYS = (15, 60)  # seconds before each automatic retry of a download tha
 class KiwixData:
     backend: KiwixBackend
     sources: list[str]
-    downloads: dict[str, dict[str, int]] = field(default_factory=dict)  # file -> {bytes, total}
+    downloads: dict[str, dict[str, Any]] = field(default_factory=dict)  # file -> {bytes, total, retry?, phase?}
     updating: dict[str, dict[str, str]] = field(default_factory=dict)  # book id -> {file, from, to} (see updates.py)
     pack: dict[str, Any] | None = None  # the pack download in progress, if any (see pack_manager.py)
     pack_task: Any = None
@@ -223,6 +223,11 @@ async def _run_download(
             last_bucket = pct // 2
             hass.bus.async_fire(EVENT_DOWNLOAD_PROGRESS, {"file": name, "percent": pct, "bytes": done, "total": total})
 
+    def phase(step: str) -> None:
+        """Say what is happening when no bytes are moving: "part" (reading back) or "adding" (to the library)."""
+        data.downloads[name] = {**data.downloads.get(name, {"bytes": 0, "total": 0}), "phase": step}
+        hass.bus.async_fire(EVENT_DOWNLOAD_PROGRESS, {"file": name, **data.downloads[name]})
+
     def finish(ok: bool, error: str = "") -> None:
         hass.bus.async_fire(EVENT_DOWNLOAD_FINISHED, {"file": name, "ok": ok, "error": error})
         if quiet:  # a pack download reports once, at the end
@@ -251,7 +256,7 @@ async def _run_download(
     try:
         for attempt in range(len(RETRY_DELAYS) + 1):
             try:
-                await async_download(hass, async_get_clientsession(hass), url, folder, progress)
+                await async_download(hass, async_get_clientsession(hass), url, folder, progress, lambda: phase("part"))
                 break
             except DownloadError as err:
                 if not err.retryable or attempt == len(RETRY_DELAYS):
@@ -262,6 +267,7 @@ async def _run_download(
                 last_bucket = -1  # so the first new progress clears the "trying again" notice at once
                 hass.bus.async_fire(EVENT_DOWNLOAD_PROGRESS, {"file": name, **data.downloads[name]})
                 await asyncio.sleep(delay)
+        phase("adding")
         await data.backend.async_rescan()
     except DownloadError as err:
         _LOGGER.warning("Download of %s failed: %s", name, err)

@@ -78,11 +78,17 @@ class ZimLibrary:
         self._archives: dict[str, Archive] = {}
         self._books: dict[str, Book] = {}
         self._documents: dict[str, list[dict[str, object]]] = {}
+        self._stamps: dict[str, tuple[str, int, int]] = {}  # book id -> (path, size, modified) when it was opened
 
     def rescan(self) -> list[Book]:
-        """Re-read all folders. Folders that are missing are skipped, not fatal."""
+        """Re-read all folders. Folders that are missing are skipped, not fatal.
+
+        A file that has not changed keeps its open archive: libzim holds Python's lock while it opens one, so
+        opening the whole shelf again after every download would freeze Home Assistant for that long.
+        """
         archives: dict[str, Archive] = {}
         books: dict[str, Book] = {}
+        stamps: dict[str, tuple[str, int, int]] = {}
         for folder in self._folders:
             root = Path(folder)
             if not root.is_dir():
@@ -92,6 +98,11 @@ class ZimLibrary:
                 if book_id in books:
                     continue
                 try:
+                    stat = file.stat()
+                    stamp = (str(file), stat.st_size, stat.st_mtime_ns)
+                    if self._stamps.get(book_id) == stamp and book_id in self._books:
+                        books[book_id], archives[book_id], stamps[book_id] = self._books[book_id], self._archives[book_id], stamp
+                        continue
                     archive = Archive(str(file))
                     meta = {
                         k: _meta(archive, k)
@@ -103,7 +114,7 @@ class ZimLibrary:
                         title=meta["Title"] or book_id,
                         language=meta["Language"],
                         entry_count=archive.entry_count,
-                        size_bytes=file.stat().st_size,
+                        size_bytes=stat.st_size,
                         folder=folder,
                         description=meta["Description"],
                         icon=_icon(archive),
@@ -117,10 +128,12 @@ class ZimLibrary:
                         else (archive.main_entry.path if archive.has_main_entry else ""),
                     )
                     archives[book_id] = archive
-                except RuntimeError:
+                    stamps[book_id] = stamp
+                except (OSError, RuntimeError):
                     continue  # unreadable or partial file (e.g. an unfinished download)
-        self._archives, self._books = archives, books
-        self._documents = {}  # a book may have been replaced by a newer file
+        # a book may have been replaced by a newer file: forget what was listed for any that changed
+        self._documents = {k: v for k, v in self._documents.items() if stamps.get(k) == self._stamps.get(k)}
+        self._archives, self._books, self._stamps = archives, books, stamps
         return list(books.values())
 
     def delete(self, book_id: str) -> str:

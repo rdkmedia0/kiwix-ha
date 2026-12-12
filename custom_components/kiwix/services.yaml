@@ -81,7 +81,8 @@ download_pack:
           options:
             - us
             - uk
-            - otherupdate_book:
+            - other
+update_book:
   fields:
     book:
       required: true
