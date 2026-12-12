@@ -36,6 +36,8 @@ Scripts in books are off unless you allow them, one book at a time. When a page 
 
 Your answers are remembered in that browser or app only.
 
+With scripts on, [StreetZim](https://github.com/jasontitus/streetzim) maps get a few changes. **Press and hold** (right-click on a computer) drops a pin with **Directions to here**. On a small screen the buttons are folded behind **☰** at the top right, and a tapped place opens as a panel along the bottom. These depend on how StreetZim builds its page, so a newer map may not show them.
+
 ## Using it with a local AI
 
 Kiwix gives an AI assistant tools to search your books and read articles. The assistant itself comes from Home Assistant, and **local is the design**: this library exists to work when the internet is down.

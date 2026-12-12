@@ -81,3 +81,8 @@ def test_the_policy_names_the_panels_own_scheme(origin: str) -> None:
     csp = script_mode.headers(origin, "tok")["Content-Security-Policy"]
     for directive in ("script-src", "style-src", "img-src", "font-src", "media-src", "connect-src", "worker-src", "frame-src", "form-action"):
         assert f"{directive} {origin}/api/kiwix/r/tok/" in csp
+
+
+def test_the_map_touches_follow_the_bridge() -> None:
+    page = script_mode.add_bridge(b"<head><script src='a.js'></script></head>")
+    assert page.index(b"m.kiwix=1") < page.index(b"placeSearchPin") < page.index(b"a.js")

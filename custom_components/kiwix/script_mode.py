@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import re
 
+from . import map_help
+
 # The address the panel was loaded from, as the browser reports it.
 ORIGIN = re.compile(r"https?://(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?")
 
@@ -74,4 +76,4 @@ def add_bridge(html: bytes) -> bytes:
     """Put the bridge ahead of everything else in the page."""
     head = _HEAD.search(text := html.decode("utf-8", "surrogateescape")) or _DOCTYPE.search(text)
     at = head.end() if head else 0
-    return (text[:at] + BRIDGE + text[at:]).encode("utf-8", "surrogateescape")
+    return (text[:at] + BRIDGE + map_help.SCRIPT + text[at:]).encode("utf-8", "surrogateescape")
