@@ -45,12 +45,14 @@ def headers(origin: str, token: str) -> dict[str, str]:
 
 
 # Runs before the book's own scripts. It stands in for storage, which an opaque origin is refused (and many
-# books crash without), and tells the panel which page is showing, because the panel cannot look inside.
+# books crash without), makes service workers look unsupported (merely asking for one throws here, which left
+# an error box over StreetZim maps), and tells the panel which page is showing, because the panel cannot look inside.
 BRIDGE = """<script>(function(){
 function store(){var m=new Map();return{getItem:function(k){k=String(k);return m.has(k)?m.get(k):null},
 setItem:function(k,v){m.set(String(k),String(v))},removeItem:function(k){m.delete(String(k))},clear:function(){m.clear()},
 key:function(i){return Array.from(m.keys())[i]||null},get length(){return m.size}}}
 ["localStorage","sessionStorage"].forEach(function(n){try{void window[n]}catch(e){try{Object.defineProperty(window,n,{configurable:true,value:store()})}catch(x){}}});
+try{void navigator.serviceWorker}catch(e){try{delete Navigator.prototype.serviceWorker}catch(x){}}
 try{void document.cookie}catch(e){try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){return""},set:function(){}})}catch(x){}}
 if(window.parent===window)return;
 function send(m){m.kiwix=1;window.parent.postMessage(m,"*")}

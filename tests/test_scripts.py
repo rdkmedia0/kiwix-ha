@@ -70,6 +70,7 @@ async def test_an_odd_origin_cannot_get_into_the_policy(hass_ws_client, book, or
 def test_the_bridge_goes_first_and_keeps_the_page() -> None:
     page = script_mode.add_bridge(b"<!DOCTYPE html><html><head lang='en'><script src='a.js'></script></head></html>")
     assert page.index(b"m.kiwix=1") < page.index(b"a.js")
+    assert b"delete Navigator.prototype.serviceWorker" in page
     assert page.startswith(b"<!DOCTYPE html><html><head lang='en'><script>")
     assert script_mode.add_bridge(b"<p>\xff</p>").endswith(b"<p>\xff</p>")
 
