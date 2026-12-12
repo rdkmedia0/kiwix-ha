@@ -22,6 +22,8 @@ What works today:
 
 Scripts in books are off unless you turn them on, one book at a time, with the **Scripts** button in the reader (a bar offers it when a page plainly needs them). Map books need it. With scripts on, the book runs walled off: it gets no access to Home Assistant, your sign-in or your other books, and may load files only from that one book. It can still send its own frame to another web address, so turn scripts on only for books from a source you trust. Books that rely on a service worker (some captured websites) may still not work.
 
+With scripts on, a **Location** button appears beside **Scripts**. It is off unless you turn it on for that book, and lets the book read where your device is, for example so a map can show you. It needs an `https://` Home Assistant address, and your browser or app may ask for permission too. A book that has your location could send it elsewhere while you are online.
+
 ## Using it with a local AI
 
 Kiwix gives an AI assistant tools to search your books and read articles. The assistant itself comes from Home Assistant, and **local is the design**: this library exists to work when the internet is down.

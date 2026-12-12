@@ -1716,6 +1716,39 @@ class KiwixPanel extends HTMLElement {
       if (!ok || this._reader !== r) return;
     }
     this._setScripts(r.book.id, on);
+    if (!on) this._setLocation(r.book.id, false); // turning scripts on again should not quietly bring location back
+    const cur = r.hist[r.idx];
+    await this._openBook(r.book, cur ? cur.path : "");
+  }
+
+  /* Location is a second switch, for one book at a time and only with its scripts on: a script that knows where
+   * you are could send it elsewhere (see the known limit in script_mode.py). The frame gets it only by `allow`. */
+  _locationBooks() {
+    try { return JSON.parse(localStorage.getItem("kiwix.location") || "[]"); } catch { return []; }
+  }
+
+  _setLocation(bookId, on) {
+    const list = this._locationBooks().filter((id) => id !== bookId);
+    if (on) list.push(bookId);
+    try { localStorage.setItem("kiwix.location", JSON.stringify(list)); } catch { /* storage may be blocked */ }
+  }
+
+  async _toggleLocation() {
+    const r = this._reader;
+    if (!r?.scripts) return;
+    const on = !r.location;
+    if (on) {
+      if (!window.isSecureContext) { this._toast("Your browser only shares a location with an https:// Home Assistant address.", true); return; }
+      const ok = await this._confirm({
+        title: `Let “${r.book.title}” use your location?`,
+        body: `<p>The book's scripts will be able to read where this device is, for example to show you on a map.</p>
+          <p>A book could also send your location elsewhere while you are online. Turn this on only for books from a source you trust.</p>
+          <p>Your browser or app may ask for permission as well.</p>`,
+        ok: "Turn on",
+      });
+      if (!ok || this._reader !== r) return;
+    }
+    this._setLocation(r.book.id, on);
     const cur = r.hist[r.idx];
     await this._openBook(r.book, cur ? cur.path : "");
   }
@@ -1755,6 +1788,7 @@ class KiwixPanel extends HTMLElement {
 
   async _openBook(book, path = "") {
     const reader = { book, hist: [], idx: -1, start: path, pending: false, frame: null, scripts: this._scriptBooks().includes(book.id) ? {} : null };
+    reader.location = !!reader.scripts && this._locationBooks().includes(book.id);
     try {
       await this._ensureSession(reader);
     } catch (err) { this._toast(err.message, true); return; }
@@ -1883,13 +1917,14 @@ class KiwixPanel extends HTMLElement {
           <span class="sep" id="sep2" hidden>›</span><span class="cur" id="cur" hidden></span>
         </nav>
         <button class="docsbtn" id="scripts" aria-pressed="${!!r.scripts}" title="Run this book's own scripts, walled off from Home Assistant">${r.scripts ? "Scripts on" : "Scripts off"}</button>
+        ${r.scripts ? `<button class="docsbtn" id="location" aria-pressed="${r.location}" title="Let this book's scripts read where you are">${r.location ? "Location on" : "Location off"}</button>` : ""}
         <button class="docsbtn" id="docsbtn" hidden title="PDF files in this book"></button>
         <div class="searchbox">${icon("search")}<input id="rq" placeholder="Search this book  ( / )" aria-label="Search this book" autocomplete="off">
           <div class="drop" id="drop" hidden></div></div>
       </div>
       <div class="docs" id="docs" hidden></div>
       <div class="scripthint" id="scripthint" hidden><span>This page needs the book's scripts to work.</span><button class="btn" id="scripthint-on">Turn scripts on</button></div>
-      <iframe class="page-frame" title="${esc(book.title)}" sandbox="${r.scripts ? "allow-scripts allow-forms" : "allow-same-origin allow-popups allow-popups-to-escape-sandbox"}"></iframe>`;
+      <iframe class="page-frame" title="${esc(book.title)}" ${r.location ? 'allow="geolocation"' : ""} sandbox="${r.scripts ? "allow-scripts allow-forms" : "allow-same-origin allow-popups allow-popups-to-escape-sandbox"}"></iframe>`;
     const $ = (s) => this._view().querySelector(s);
     const frame = $("iframe");
     r.frame = frame;
@@ -1909,6 +1944,7 @@ class KiwixPanel extends HTMLElement {
     $("#crumb-books").addEventListener("click", () => this._home());
     $("#crumb-book").addEventListener("click", () => this._goto(""));
     $("#scripts").addEventListener("click", () => this._toggleScripts());
+    $("#location")?.addEventListener("click", () => this._toggleLocation());
     $("#scripthint-on").addEventListener("click", () => this._toggleScripts());
     this._loadDocuments(book, !current && !r.start);
 
