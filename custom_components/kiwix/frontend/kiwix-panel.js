@@ -1577,16 +1577,28 @@ class KiwixPanel extends HTMLElement {
   }
 
   _shelfType(q) {
+    // A space typed at the end changes nothing: leave the results and the searches under way alone.
+    if (q && q === this._q && this._type === this._typedFor) return;
+    this._typedFor = this._type;
     clearTimeout(this._debounce);
     clearTimeout(this._pause);
     this._q = q;
     this._openFirst = false;
     this._paused = null;
-    if (!q) { this._shelfHits = null; this._searched.quick = this._searched.full = null; this._renderShelf(); return; }
-    this._shelfHits = this._bookHits();
+    // the list below starts over, so ask again even for words that were answered before (a typo, then back)
+    this._searched.quick = this._searched.full = null;
+    if (!q) { this._shelfHits = null; this._renderShelf(); return; }
+    // page titles already found that still fit stay on screen until the new answer is in
+    this._shelfHits = [...this._bookHits(), ...this._stillFitting(this._shelfHits)];
     this._renderShelf();
     this._debounce = setTimeout(() => this._pumpSearch(), 60);
     this._pause = setTimeout(() => { this._paused = this._searchKey(); this._pumpSearch(); }, 450);
+  }
+
+  /** Page titles among `hits` that contain everything typed now. */
+  _stillFitting(hits) {
+    const words = this._q.toLowerCase().split(/\s+/), ids = new Set(this._ofType().map((b) => b.id));
+    return (hits || []).filter((h) => h.path !== undefined && ids.has(h.book) && words.every((w) => h.title.toLowerCase().includes(w)));
   }
 
   _pumpSearch() {
@@ -1600,6 +1612,7 @@ class KiwixPanel extends HTMLElement {
     const s = this._searched;
     s[`${kind}Busy`] = true;
     let hits = null;
+    const asked = this._q;
     try {
       const msg = { type: "kiwix/search", query: this._q, limit: 20, quick: kind === "quick" };
       if (this._type) msg.books = this._ofType().map((b) => b.id);
@@ -1612,6 +1625,13 @@ class KiwixPanel extends HTMLElement {
       if (hits) this._shelfHits = [...this._bookHits(), ...hits];
       if (this._tab === "library" && !this._reader) this._renderShelf();
       this._openIfAsked();
+    } else if (hits && kind === "quick" && this._q.startsWith(asked)) {
+      // more was typed while this was on its way: show what still fits, the full answer follows
+      const fitting = this._stillFitting(hits);
+      if (fitting.length) {
+        this._shelfHits = [...this._bookHits(), ...fitting];
+        if (this._tab === "library" && !this._reader) this._renderShelf();
+      }
     }
     this._pumpSearch();
   }
