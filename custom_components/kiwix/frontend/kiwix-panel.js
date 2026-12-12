@@ -73,6 +73,12 @@ const saveFile = (name, type, content) => {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
 const MAX_PICKED = 1000; // the server takes no more in one go
+const MAX_HITS = 100; // search results drawn
+/** 0 = the title is the query, 1 = "query (something)", 2 = starts with it, 3 = contains it, 4 = other (as the server ranks). */
+const closeness = (title, query) => {
+  const t = title.toLowerCase().replaceAll("_", " "), q = query.toLowerCase().trim();
+  return t === q ? 0 : t.startsWith(`${q} (`) ? 1 : t.startsWith(q) ? 2 : t.includes(q) ? 3 : 4;
+};
 const OTHER_PAGE = 100; // rows of an added catalog drawn at a time
 const STREETZIM_LIST = "https://streetzim.web.app/library/catalog.json";
 const HTTP_WARNING = "This address uses http, which is not encrypted: someone on the way could change what you download.";
@@ -294,6 +300,13 @@ const STYLE = `
   .dlg-body code { background: var(--secondary-background-color); border-radius: 6px; padding: 1px 6px; font-size: 13px; overflow-wrap: anywhere; }
   .dlg-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
   .btn.danger { background: var(--error-color, #db4437); }
+  .sbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; max-width: 760px; margin: 0 auto 6px; font-size: 13px; color: var(--secondary-text-color); }
+  .sbar #stext { flex: 1 1 180px; }
+  .sbar .seg button.word { width: auto; padding: 8px 14px; font: inherit; }
+  .sbar .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--divider-color); border-top-color: var(--primary-color); animation: kspin .8s linear infinite; }
+  .sbar [hidden] { display: none; }
+  @keyframes kspin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .sbar .spin { animation-duration: 3s; } }
   .shelfbar { display: flex; align-items: center; gap: 12px; max-width: 760px; margin: 0 auto 6px; }
   .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 22px; overflow: hidden; flex: none; background: var(--card-background-color); }
   .seg button { background: none; border: 0; color: var(--secondary-text-color); padding: 9px 12px; cursor: pointer; display: inline-flex; }
@@ -376,7 +389,8 @@ class KiwixPanel extends HTMLElement {
     this._marked = new Set(); // ids of installed books ticked in the list view, for "Delete selected"
     this._shelfHits = null;
     this._q = ""; // what is typed in the library search box
-    this._searched = {}; // {quick, full}: the search each kind has answered, and whether one is running
+    this._run = null; // the search of all books now running or last finished
+    try { this._within = localStorage.getItem("kiwix.searchIn") === "contents" ? "contents" : "titles"; } catch { this._within = "titles"; }
     try { this._type = localStorage.getItem("kiwix.shelfType") || ""; } catch { this._type = ""; }
     this._reader = null; // {book, url} while a book is open
     try { this._mode = localStorage.getItem("kiwix.shelfMode") || "grid"; } catch { this._mode = "grid"; }
@@ -1576,6 +1590,14 @@ class KiwixPanel extends HTMLElement {
           <div class="seg" role="group" aria-label="View">${[["grid", "Grid"], ["list", "List"], ["flow", "Cover flow"]].map(([m, l]) =>
             `<button data-mode="${m}" title="${l}" aria-label="${l}" aria-pressed="${this._mode === m}">${icon(m, 20)}</button>`).join("")}</div>
         </div>
+        <div id="sbar" class="sbar">
+          <div class="seg" role="group" aria-label="Search in">${[["titles", "Titles"], ["contents", "Contents"]].map(([id, label]) =>
+            `<button class="word" data-within="${id}">${label}</button>`).join("")}</div>
+          <span class="spin" aria-hidden="true" hidden></span>
+          <span id="stext" role="status"></span>
+          <button class="btn" id="sgo" hidden>Search</button>
+          <button class="btn quiet" id="scancel" hidden>Cancel</button>
+        </div>
         <div id="types" class="chips" aria-label="Kind of content"></div>
         <div id="shelf"></div>
         <div id="storage"></div>`;
@@ -1586,13 +1608,17 @@ class KiwixPanel extends HTMLElement {
       const input = this._view().querySelector("#sq");
       input.value = this._q;
       input.addEventListener("input", () => this._shelfType(input.value.trim()));
-      input.addEventListener("keydown", (e) => {   // Enter opens the best match, as soon as there is one
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && this._run?.running) { e.preventDefault(); this._cancelSearch(); return; }
         if (e.key !== "Enter" || !input.value.trim()) return;
         e.preventDefault();
-        this._openFirst = true;
-        this._pumpSearch();
-        this._openIfAsked();
+        if (this._within === "contents" && !this._run) { this._startSearch(); return; }
+        this._openFirst = true; // titles: open the best match, as soon as there is one
+        if (!this._run) this._startSearch(); else this._openIfAsked();
       });
+      this._view().querySelectorAll("[data-within]").forEach((b) => b.addEventListener("click", () => this._setWithin(b.dataset.within)));
+      this._view().querySelector("#sgo").addEventListener("click", () => this._startSearch());
+      this._view().querySelector("#scancel").addEventListener("click", () => this._cancelSearch());
       this._view().addEventListener("keydown", (e) => {
         if (e.key === "/" && e.target !== input && !["INPUT", "TEXTAREA"].includes(e.target.tagName)) { e.preventDefault(); input.focus(); }
       });
@@ -1609,20 +1635,8 @@ class KiwixPanel extends HTMLElement {
     }
     this._renderTypes();
     if (this._shelfHits) this._shelfHits = this._shelfHits.filter((h) => lib.books.some((b) => b.id === h.book)); // a book may be gone
-    if (this._q) {
-      const s = this._searched, key = this._searchKey();
-      const waiting = s.full !== key;
-      el.innerHTML = `<div class="section-title" role="status">${this._shelfHits.length ? "Matches" : waiting ? "Searching…" : "No matches in your books"}${waiting && this._shelfHits.length ? " · still searching inside the pages…" : ""}</div>` +
-        (this._shelfHits.length ? `<div class="card" style="padding:8px">${this._shelfHits.map((h, i) => {
-          const b = lib.books.find((x) => x.id === h.book);
-          return `<button class="hit" data-hit="${i}">${b ? bookIcon(b, 28) : ""}<span class="t">${esc(h.title)}</span><span class="badge plain">${esc(h.path === undefined ? "Book" : b?.title || h.book)}</span></button>`;
-        }).join("")}</div>` : "");
-      el.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => {
-        const h = this._shelfHits[a.dataset.hit];
-        this._openBook(lib.books.find((x) => x.id === h.book), h.path);
-      }));
-      return;
-    }
+    this._renderSearchBar();
+    if (this._q) { this._renderHits(); return; }
     this._renderBooks(el, this._ofType());
   }
 
@@ -1760,11 +1774,9 @@ class KiwixPanel extends HTMLElement {
     apply();
   }
 
-  /* Search as you type. Books whose own name matches show at once; page titles (quick) follow within a moment;
-   * the slower search inside the pages starts once the typing pauses. One of each runs at a time, and an answer
-   * to something no longer typed is thrown away. */
-  _searchKey() { return `${this._type}\n${this._q}`; }
-
+  /* Searching all the books. "Titles" (book names and page titles) runs as you type. "Contents" also reads inside
+   * the pages, which can take a long time over many books, so it starts only when asked. Either way the books are
+   * asked a few at a time, so progress shows, results can be opened as they arrive, and Cancel stops the rest. */
   _bookHits() {
     const low = this._q.toLowerCase();
     return this._ofType().filter((b) => b.title.toLowerCase().includes(low) || b.file.toLowerCase().includes(low))
@@ -1772,73 +1784,132 @@ class KiwixPanel extends HTMLElement {
   }
 
   _shelfType(q) {
-    // A space typed at the end changes nothing: leave the results and the searches under way alone.
+    // A space typed at the end changes nothing: leave the results and the search under way alone.
     if (q && q === this._q && this._type === this._typedFor) return;
     this._typedFor = this._type;
-    clearTimeout(this._debounce);
-    clearTimeout(this._pause);
+    this._dropSearch();
     this._q = q;
-    this._openFirst = false;
-    this._paused = null;
-    // the list below starts over, so ask again even for words that were answered before (a typo, then back)
-    this._searched.quick = this._searched.full = null;
-    if (!q) { this._shelfHits = null; this._renderShelf(); return; }
-    // page titles already found that still fit stay on screen until the new answer is in
-    this._shelfHits = [...this._bookHits(), ...this._stillFitting(this._shelfHits)];
+    this._shelfHits = q ? this._bookHits() : null; // books named like this show at once
     this._renderShelf();
-    this._debounce = setTimeout(() => this._pumpSearch(), 60);
-    this._pause = setTimeout(() => { this._paused = this._searchKey(); this._pumpSearch(); }, 450);
+    if (q && this._within === "titles") this._debounce = setTimeout(() => this._startSearch(), 300);
   }
 
-  /** Page titles among `hits` that contain everything typed now. */
-  _stillFitting(hits) {
-    const words = this._q.toLowerCase().split(/\s+/), ids = new Set(this._ofType().map((b) => b.id));
-    return (hits || []).filter((h) => h.path !== undefined && ids.has(h.book) && words.every((w) => h.title.toLowerCase().includes(w)));
+  _setWithin(within) {
+    this._within = within;
+    try { localStorage.setItem("kiwix.searchIn", within); } catch { /* storage may be blocked */ }
+    const q = this._q;
+    this._q = ""; // so the same words count as new
+    this._shelfType(q);
+    this._renderSearchBar();
   }
 
-  _pumpSearch() {
+  // Forget the search altogether (the words changed, or we are leaving).
+  _dropSearch() {
+    clearTimeout(this._debounce);
+    if (this._run) this._run.stop = true;
+    this._run = null;
+    this._openFirst = false;
+  }
+
+  // Stop asking further books but keep what was found. The book being read right now is left to finish unseen.
+  _cancelSearch() {
+    if (!this._run?.running) { clearTimeout(this._debounce); this._renderSearchBar(); return; }
+    Object.assign(this._run, { stop: true, running: false });
+    this._openFirst = false;
+    this._renderSearchBar();
+  }
+
+  async _startSearch() {
     if (!this._q) return;
-    const s = this._searched, key = this._searchKey();
-    if (s.quick !== key && s.full !== key && !s.quickBusy) this._runSearch("quick", key);
-    if ((this._paused === key || this._openFirst) && s.full !== key && !s.fullBusy) this._runSearch("full", key);
-  }
-
-  async _runSearch(kind, key) {
-    const s = this._searched;
-    s[`${kind}Busy`] = true;
-    let hits = null;
-    const asked = this._q;
-    try {
-      const msg = { type: "kiwix/search", query: this._q, limit: 20, quick: kind === "quick" };
-      if (this._type) msg.books = this._ofType().map((b) => b.id);
-      hits = (await this._ws(msg)).hits;
-    } catch (err) { this._toast(err.message, true); }
-    s[`${kind}Busy`] = false;
-    // a title search that comes in after the full one has less in it: drop it
-    if (this._q && key === this._searchKey() && !(kind === "quick" && s.full === key)) {
-      s[kind] = key; // also after an error, so it is not asked again and again
-      if (hits) this._shelfHits = [...this._bookHits(), ...hits];
-      if (this._tab === "library" && !this._reader) this._renderShelf();
-      this._openIfAsked();
-    } else if (hits && kind === "quick" && this._q.startsWith(asked)) {
-      // more was typed while this was on its way: show what still fits, the full answer follows
-      const fitting = this._stillFitting(hits);
-      if (fitting.length) {
-        this._shelfHits = [...this._bookHits(), ...fitting];
-        if (this._tab === "library" && !this._reader) this._renderShelf();
+    clearTimeout(this._debounce);
+    if (this._run) this._run.stop = true;
+    const contents = this._within === "contents";
+    const ids = this._ofType().map((b) => b.id);
+    const run = (this._run = { contents, total: ids.length, done: 0, found: [], running: true, stop: false });
+    const query = this._q;
+    this._shelfHits = this._bookHits();
+    this._renderShelf();
+    const step = contents ? 1 : 5;
+    for (let i = 0; i < ids.length && !run.stop; i += step) {
+      const books = ids.slice(i, i + step);
+      let hits;
+      try {
+        hits = (await this._ws({ type: "kiwix/search", query, limit: 20, quick: !contents, books })).hits;
+      } catch (err) {
+        if (!run.stop) { this._toast(err.message, true); run.error = true; }
+        break;
       }
+      if (run.stop || this._run !== run) return;
+      run.done += books.length;
+      // added at the end while the search runs, so a row does not move away from under a finger
+      hits.forEach((h, rank) => run.found.push({ ...h, rank }));
+      if (hits.length) {
+        this._shelfHits = [...this._bookHits(), ...run.found];
+        this._renderHits();
+        this._openIfAsked();
+      }
+      this._renderSearchBar();
     }
-    this._pumpSearch();
+    if (run.stop || this._run !== run) return;
+    run.running = false;
+    run.found.sort((a, b) => closeness(a.title, query) - closeness(b.title, query) || a.rank - b.rank);
+    this._shelfHits = [...this._bookHits(), ...run.found];
+    this._renderHits();
+    this._renderSearchBar();
+    this._openIfAsked();
   }
 
   _openIfAsked() {
-    if (!this._openFirst || !this._q) return;
-    const s = this._searched, key = this._searchKey();
-    if (s.quick !== key && s.full !== key) return;
-    const h = this._shelfHits?.[0];
-    if (!h && s.full !== key) return; // nothing among the titles: wait for the search inside the pages
+    const h = this._openFirst && this._shelfHits?.[0];
+    if (!h) return;
     this._openFirst = false;
-    if (h) this._openBook(this._lib.books.find((x) => x.id === h.book), h.path);
+    this._openHit(h);
+  }
+
+  _openHit(h) {
+    this._cancelSearch();
+    this._openBook(this._lib.books.find((x) => x.id === h.book), h.path);
+  }
+
+  // The line under the search box: the choice, what is going on, and the way to start or stop it.
+  _renderSearchBar() {
+    const bar = this._view()?.querySelector("#sbar");
+    if (!bar) return;
+    const run = this._run, contents = this._within === "contents";
+    const busy = !!run?.running;
+    const locked = busy && run.contents; // a long search is not restarted by accident: cancel it first
+    const input = this._view().querySelector("#sq");
+    input.readOnly = locked;
+    bar.querySelectorAll("[data-within]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.within === this._within));
+      b.disabled = locked;
+    });
+    this._view().querySelectorAll("[data-type]").forEach((c) => (c.disabled = locked));
+    bar.querySelector(".spin").hidden = !busy;
+    bar.querySelector("#scancel").hidden = !busy;
+    bar.querySelector("#sgo").hidden = busy || !contents || !this._q || !!(run && !run.stop && !run.error); // done: nothing to run again
+    const found = this._shelfHits?.length || 0;
+    const matches = `${found} ${found === 1 ? "match" : "matches"}`;
+    let text;
+    if (!this._q) text = contents ? "Also searches the words inside pages. Slower." : "Book names and page titles.";
+    else if (busy) text = `Searching ${run.contents ? "inside the pages" : "titles"}: ${run.done} of ${run.total} books · ${matches}`;
+    else if (run?.stop) text = `Cancelled after ${run.done} of ${run.total} books · ${matches}`;
+    else if (run?.error) text = `The search stopped after ${run.done} of ${run.total} books · ${matches}`;
+    else if (run) text = found ? matches : "No matches in your books";
+    else text = contents ? "Press Search to look inside every book. This can take a while." : "";
+    bar.querySelector("#stext").textContent = text;
+  }
+
+  _renderHits() {
+    const el = this._view()?.querySelector("#shelf");
+    if (!el || !this._q || this._tab !== "library" || this._reader) return;
+    const lib = this._lib;
+    const list = (this._shelfHits || []).slice(0, MAX_HITS);
+    el.innerHTML = list.length ? `<div class="card" style="padding:8px">${list.map((h, i) => {
+      const b = lib.books.find((x) => x.id === h.book);
+      return `<button class="hit" data-hit="${i}">${b ? bookIcon(b, 28) : ""}<span class="t">${esc(h.title)}</span><span class="badge plain">${esc(h.path === undefined ? "Book" : b?.title || h.book)}</span></button>`;
+    }).join("")}</div>` : "";
+    el.querySelectorAll("[data-hit]").forEach((a) => a.addEventListener("click", () => this._openHit(list[a.dataset.hit])));
   }
 
   /* ---------- Read: a book, shown as the book intends ----------
@@ -1995,9 +2066,9 @@ class KiwixPanel extends HTMLElement {
 
   _home() {
     this._reader = null;
+    this._dropSearch();
     this._shelfHits = null;
     this._q = "";
-    this._searched.quick = this._searched.full = null;
     this._render();
   }
 
