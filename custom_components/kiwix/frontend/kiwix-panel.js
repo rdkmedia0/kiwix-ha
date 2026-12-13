@@ -110,6 +110,17 @@ const flavourOf = (file) => {
   return m ? FLAVOURS[m[1]] : "";
 };
 
+// Some books list every language they hold ("eng,ara,spa,..."): more than two are counted instead.
+const languageLabel = (codes, name) => {
+  const all = [...new Set(codes.split(",").map((c) => c.trim()).filter(Boolean))];
+  return all.length > 2 ? `${all.length} languages` : all.map(name).join(", ");
+};
+
+// The "Show" filter of Get content: all books, or only those you have, or only those you do not.
+const haveOptions = (value) => [["all", "All books"], ["no", "Not downloaded"], ["yes", "Downloaded"]]
+  .map(([v, t]) => `<option value="${v}" ${(value || "all") === v ? "selected" : ""}>${t}</option>`).join("");
+const isWanted = (value, downloaded) => (value === "yes" ? downloaded : value === "no" ? !downloaded : true);
+
 // A coloured tile with the first letter, for books and results without an illustration.
 const tile = (title, size = 48) => {
   let h = 0;
@@ -165,7 +176,8 @@ const STYLE = `
           color: var(--primary-text-color); border-radius: 16px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
   .chip:hover { border-color: var(--primary-color); color: var(--primary-color); }
   .badge { display: inline-block; font-size: 12px; line-height: 1; padding: 4px 8px; border-radius: 10px;
-           background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--primary-color); white-space: nowrap; }
+           background: color-mix(in srgb, var(--primary-color) 14%, transparent); color: var(--primary-color); white-space: nowrap;
+           max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
   .badge.ok { background: color-mix(in srgb, var(--success-color, #43a047) 16%, transparent); color: var(--success-color, #43a047); display: inline-flex; gap: 4px; align-items: center; }
   .badge.plain { background: var(--secondary-background-color); color: var(--secondary-text-color); }
 
@@ -392,6 +404,8 @@ const STYLE = `
     .shelfbar .seg { margin-left: auto; }
     .searchbox input { font-size: 16px; }  /* smaller than this and iPhones zoom the page in on tapping */
     .item { flex-wrap: wrap; }
+    .item .pick { margin: 0; }  /* the browser's own margin would push the text below the tile */
+    .item .body { flex-basis: calc(100% - 94px); }  /* what is left beside the tick box and tile; the buttons go below */
     .item .act { min-width: 0; margin-left: 62px; text-align: left; }
   }
 `;
@@ -945,7 +959,7 @@ class KiwixPanel extends HTMLElement {
     if (!this._f) {
       let saved = {};
       try { saved = JSON.parse(localStorage.getItem("kiwix.filters") || "{}"); } catch { /* ignore */ }
-      this._f = { q: "", language: saved.language, category: saved.category || "", pictures: saved.pictures || "any", maxMb: saved.maxMb || 0, sort: saved.sort || "best" };
+      this._f = { q: "", language: saved.language, category: saved.category || "", pictures: saved.pictures || "any", maxMb: saved.maxMb || 0, sort: saved.sort || "best", have: saved.have || "all" };
     }
     this._renderBrowse();
     try {
@@ -962,8 +976,8 @@ class KiwixPanel extends HTMLElement {
   }
 
   _saveFilters() {
-    const { language, category, pictures, maxMb, sort } = this._f;
-    try { localStorage.setItem("kiwix.filters", JSON.stringify({ language, category, pictures, maxMb, sort })); } catch { /* storage may be blocked */ }
+    const { language, category, pictures, maxMb, sort, have } = this._f;
+    try { localStorage.setItem("kiwix.filters", JSON.stringify({ language, category, pictures, maxMb, sort, have })); } catch { /* storage may be blocked */ }
   }
 
   _renderBrowse() {
@@ -987,6 +1001,7 @@ class KiwixPanel extends HTMLElement {
         <label>Language<select id="f-lang">${langOpts}</select></label>
         <label>Pictures<select id="f-pic">${[["any", "Any"], ["yes", "With pictures"], ["no", "Without pictures"]].map(([v, t]) => `<option value="${v}" ${f.pictures === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Size<select id="f-size">${[[0, "Any size"], [100, "Under 100 MB"], [1000, "Under 1 GB"], [10000, "Under 10 GB"], [50000, "Under 50 GB"]].map(([v, t]) => `<option value="${v}" ${Number(f.maxMb) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label>Show<select id="f-have">${haveOptions(f.have)}</select></label>
         <label>Sort<select id="f-sort">${[["best", "Best match"], ["small", "Smallest first"], ["large", "Largest first"], ["new", "Newest first"], ["name", "Name"]].map(([v, t]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <button class="btn quiet" type="button" id="f-reset">Reset</button>
       </div>
@@ -1000,9 +1015,15 @@ class KiwixPanel extends HTMLElement {
     $("#f-pic").addEventListener("change", (e) => { this._f.pictures = e.target.value; this._saveFilters(); this._renderCatalogResults(); });
     $("#f-size").addEventListener("change", (e) => { this._f.maxMb = Number(e.target.value); this._saveFilters(); this._renderCatalogResults(); });
     $("#f-sort").addEventListener("change", (e) => { this._f.sort = e.target.value; this._saveFilters(); this._renderCatalogResults(); });
+    $("#f-have").addEventListener("change", (e) => {
+      this._f.have = e.target.value;
+      this._saveFilters();
+      this._renderCatalogResults();
+      this._findDownloaded();
+    });
     $("#f-reset").addEventListener("click", () => {
       const def = this._packs?.languages.find((l) => l.id === this._packs.default_language);
-      this._f = { q: "", language: def ? def.code : "eng", category: "", pictures: "any", maxMb: 0, sort: "best" };
+      this._f = { q: "", language: def ? def.code : "eng", category: "", pictures: "any", maxMb: 0, sort: "best", have: "all" };
       this._saveFilters(); this._renderBrowse(); this._loadCatalog(true);
     });
     el.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => { this._f.category = b.dataset.cat; this._renderBrowse(); change(); }));
@@ -1027,17 +1048,25 @@ class KiwixPanel extends HTMLElement {
       this._catalog = { error: err.message, results: prev, total: 0 };
     }
     this._renderCatalogResults();
+    if (reset) this._findDownloaded();
     return !this._catalog.error;
   }
 
   // Every page of the current search. False if it failed or the search changed meanwhile.
-  async _showAll() {
-    while (this._catalog && !this._catalog.error && this._catalog.results.length < this._catalog.total) {
+  async _showAll(wanted = () => true) {
+    while (wanted() && this._catalog && !this._catalog.error && this._catalog.results.length < this._catalog.total) {
       const before = this._catalog.results.length;
       if (!(await this._loadCatalog(false, 100))) return false;
       if (this._catalog.results.length === before) break;
     }
     return !!this._catalog && !this._catalog.error;
+  }
+
+  /** The books you have can be on any page of the catalog, so showing only those reads all of it. */
+  _findDownloaded() {
+    const c = this._catalog;
+    if (this._f?.have !== "yes" || !c || c.loading || c.more) return; // a page on its way carries on by itself
+    this._showAll(() => this._f.have === "yes");
   }
 
   // Can this result be ticked: not on the shelf, not downloading, not already in the list.
@@ -1084,7 +1113,8 @@ class KiwixPanel extends HTMLElement {
     const f = this._f || {};
     if (this._catalog?.byFile) return this._catalog.results; // a file name asks for exactly that book
     let list = (this._catalog?.results || []).filter((r) =>
-      (f.pictures === "yes" ? r.pictures === true : f.pictures === "no" ? r.pictures === false : true) && (!f.maxMb || r.size_mb <= f.maxMb));
+      (f.pictures === "yes" ? r.pictures === true : f.pictures === "no" ? r.pictures === false : true) && (!f.maxMb || r.size_mb <= f.maxMb)
+      && isWanted(f.have, r.installed || !!r.have));
     const by = { small: (a, b) => a.size_mb - b.size_mb, large: (a, b) => b.size_mb - a.size_mb, new: (a, b) => b.updated.localeCompare(a.updated), name: (a, b) => a.title.localeCompare(b.title) }[f.sort];
     if (by) list = [...list].sort(by);
     return list;
@@ -1100,18 +1130,25 @@ class KiwixPanel extends HTMLElement {
     if (c.error) { el.innerHTML = `<div class="card err">${esc(c.error)}</div>`; return; }
     const list = this._visibleResults();
     const hidden = c.results.length - list.length;
+    const more = c.results.length < c.total;
+    const moreButton = more ? `<div style="text-align:center;margin:14px 0"><button class="btn quiet" id="more" ${c.more ? "disabled" : ""}>${c.more ? "Loading…" : `Show more (${c.total - c.results.length} left)`}</button></div>` : "";
+    const mine = !c.byFile && this._f.have === "yes";
+    const looking = mine && more ? `Looking for your books: ${c.results.length} of ${c.total} checked${c.more ? "…" : "."}` : "";
     if (!list.length) {
-      el.innerHTML = (c.note ? `<div class="warn">${esc(c.note)}</div>` : "") + `<div class="card empty">${c.results.length ? `${c.results.length} loaded, but your picture and size filters hide them all.` : "Nothing found."}<br>Try another language or kind, or clear the search words.</div>`;
+      const why = !c.results.length ? "Nothing found."
+        : mine ? looking || "You have none of these books."
+          : `${c.results.length} loaded, but your filters hide them all.`;
+      el.innerHTML = (c.note ? `<div class="warn">${esc(c.note)}</div>` : "") + `<div class="card empty">${why}${looking ? "" : "<br>Try another language or kind, or clear the search words."}</div>` + moreButton;
+      el.querySelector("#more")?.addEventListener("click", () => (mine ? this._findDownloaded() : this._loadCatalog(false)));
       return;
     }
     const free = this._lib?.sources?.[0]?.free_bytes;
     const downloads = this._lib?.downloads || {};
     const langName = (code) => (this._packs?.languages.find((l) => l.code === code)?.title) || (this._filters?.languages.find((l) => l.id === code)?.title) || code;
-    const more = c.results.length < c.total;
-    el.innerHTML = `<div class="count">${c.total} ${c.total === 1 ? "book matches" : "books match"}${hidden ? ` · ${hidden} hidden by your picture or size filter` : ""}${this._f.sort !== "best" ? " · sorted among the books loaded so far" : ""}</div>
+    el.innerHTML = `<div class="count">${mine ? looking || `${list.length} of ${c.total} matching ${c.total === 1 ? "book" : "books"} downloaded` : `${c.total} ${c.total === 1 ? "book matches" : "books match"}${hidden ? ` · ${hidden} hidden by your filters` : ""}`}${this._f.sort !== "best" ? " · sorted among the books loaded so far" : ""}</div>
       ${c.note ? `<div class="warn">${esc(c.note)} An older file can be downloaded with <b>From a link</b> if you have its address.</div>` : ""}
       ${this._listRunHtml()}
-      ${this._bulkHtml(list, more)}
+      ${mine ? "" : this._bulkHtml(list, more)}
       <div class="card">${list.map((r, i) => {
       const need = r.size_mb * 1e6 + FREE_SPACE_MARGIN;
       const tooBig = free != null && need > free;
@@ -1128,7 +1165,7 @@ class KiwixPanel extends HTMLElement {
       return `<div class="item">${pick}${tile(r.title, 48)}<div class="body">
           <div class="t">${esc(r.title)}</div>
           <div class="d">${esc(r.summary)}</div>
-          <div class="m">${r.language ? `<span class="badge plain">${esc(langName(r.language))}</span>` : ""}${fl ? `<span class="badge">${esc(fl)}</span>` : ""}${r.pictures === false && fl !== FLAVOURS.nopic ? `<span class="badge plain">No pictures</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span>${r.articles ? `<span>${r.articles.toLocaleString()} articles</span>` : ""}<span>updated ${esc(r.updated)}</span></div>
+          <div class="m">${r.language ? `<span class="badge plain">${esc(languageLabel(r.language, langName))}</span>` : ""}${fl ? `<span class="badge">${esc(fl)}</span>` : ""}${r.pictures === false && fl !== FLAVOURS.nopic ? `<span class="badge plain">No pictures</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span>${r.articles ? `<span>${r.articles.toLocaleString()} articles</span>` : ""}<span>updated ${esc(r.updated)}</span></div>
           ${r.have && !r.installed ? `<div class="sub">You already have “${esc(r.have.title)}”${r.have.date ? ` (${esc(r.have.date)})` : ""}${r.have.edition ? `, ${esc(r.have.edition)} edition` : ""}. This is a different date or edition of the same book.</div>` : ""}
           ${p && !r.installed ? `<div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
             <div class="m"><span data-label>${progressText(p)}</span></div>` : ""}
@@ -1136,9 +1173,9 @@ class KiwixPanel extends HTMLElement {
           ${tooBig && !r.installed && !p ? `<div class="warn">Needs about ${fmtBytes(need)}; only ${fmtBytes(free)} free in ${esc(this._lib.sources[0].path)}.</div>` : ""}
         </div><div class="act">${action}</div></div>`;
     }).join("")}</div>
-      ${more ? `<div style="text-align:center;margin:14px 0"><button class="btn quiet" id="more" ${c.more ? "disabled" : ""}>${c.more ? "Loading…" : `Show more (${c.total - c.results.length} left)`}</button></div>` : ""}`;
+      ${moreButton}`;
     el.querySelectorAll("[data-dl]").forEach((b) => b.addEventListener("click", () => this._download(list[b.dataset.dl])));
-    el.querySelector("#more")?.addEventListener("click", () => this._loadCatalog(false));
+    el.querySelector("#more")?.addEventListener("click", () => (mine ? this._findDownloaded() : this._loadCatalog(false)));
     el.querySelector("[data-stoplist]")?.addEventListener("click", () => this._cancelPack());
     el.querySelector("#showall")?.addEventListener("click", () => this._showAll());
     el.querySelector("#getall")?.addEventListener("click", () => this._downloadAll());
@@ -1533,7 +1570,7 @@ class KiwixPanel extends HTMLElement {
     if (o.error || !o.books) { el.innerHTML = o.error ? `<div class="card err">${esc(o.error)}</div>` : ""; return; }
     const had = new Set((this._lib?.books || []).map((b) => b.file));
     const words = o.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const found = o.books.filter((r) => words.every((w) => `${r.title} ${r.file}`.toLowerCase().includes(w)));
+    const found = o.books.filter((r) => isWanted(o.have, had.has(r.file)) && words.every((w) => `${r.title} ${r.file}`.toLowerCase().includes(w)));
     const list = found.slice(0, o.shown).map((r) => ({ ...r, installed: had.has(r.file) }));
     const downloads = this._lib?.downloads || {};
     const free = this._lib?.sources?.[0]?.free_bytes;
@@ -1542,6 +1579,7 @@ class KiwixPanel extends HTMLElement {
     const box = el.querySelector("#otherq");
     const hadFocus = box && this.shadowRoot.activeElement === box;
     el.innerHTML = `<div class="searchbox" style="margin-bottom:10px">${icon("search")}<input id="otherq" placeholder="Filter ${o.books.length} books" aria-label="Filter this catalog" value="${esc(o.q)}" autocomplete="off"></div>
+      <div class="filters" style="margin:0 0 10px"><label>Show<select id="otherhave">${haveOptions(o.have)}</select></label></div>
       ${this._listRunHtml()}
       ${picked.length ? `<div class="bulk"><span>${picked.length} selected${size ? `, ${fmtBytes(size)}` : ""}</span><button class="btn" id="othergetpicked">Download selected</button><button class="btn quiet" id="otherunpick">Clear</button></div>` : ""}
       ${list.length ? `<div class="card">${list.map((r, i) => {
@@ -1569,6 +1607,7 @@ class KiwixPanel extends HTMLElement {
     const q = el.querySelector("#otherq");
     if (hadFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
     q.addEventListener("input", () => { o.q = q.value; o.shown = OTHER_PAGE; this._renderOtherBooks(); });
+    el.querySelector("#otherhave").addEventListener("change", (e) => { o.have = e.target.value; o.shown = OTHER_PAGE; this._renderOtherBooks(); });
     el.querySelector("[data-stoplist]")?.addEventListener("click", () => this._cancelPack());
     el.querySelector("#othermore")?.addEventListener("click", () => { o.shown += OTHER_PAGE; this._renderOtherBooks(); });
     el.querySelectorAll("[data-odl]").forEach((b) => b.addEventListener("click", () => this._download(list[b.dataset.odl])));
