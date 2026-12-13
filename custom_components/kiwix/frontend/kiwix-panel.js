@@ -110,10 +110,16 @@ const flavourOf = (file) => {
   return m ? FLAVOURS[m[1]] : "";
 };
 
-// Some books list every language they hold ("eng,ara,spa,..."): more than two are counted instead.
-const languageLabel = (codes, name) => {
+// Some books list every language they hold ("eng,ara,spa,..."). More than two are counted, and
+// tapping the count lists them (a phone has no hover, so a tooltip would not do).
+const languageBadge = (codes, name, locale) => {
   const all = [...new Set(codes.split(",").map((c) => c.trim()).filter(Boolean))];
-  return all.length > 2 ? `${all.length} languages` : all.map(name).join(", ");
+  if (all.length <= 2) return `<span class="badge plain">${esc(all.map(name).join(", "))}</span>`;
+  let local;
+  try { local = new Intl.DisplayNames([locale || "en"], { type: "language", fallback: "none" }); } catch { /* old browser or odd locale */ }
+  const names = all.map((c) => { try { return local?.of(c) || name(c); } catch { return name(c); } });
+  const list = [...new Set(names)].sort((a, b) => a.localeCompare(b, locale || "en"));
+  return `<details class="langs"><summary class="badge plain">${all.length} languages</summary><div>${esc(list.join(", "))}</div></details>`;
 };
 
 // The "Show" filter of Get content: all books, or only those you have, or only those you do not.
@@ -212,6 +218,12 @@ const STYLE = `
   .item .t { font-weight: 500; line-height: 1.3; }
   .item .d { font-size: 14px; margin-top: 3px; }
   .item .m { color: var(--secondary-text-color); font-size: 13px; margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; overflow-wrap: anywhere; }
+  .langs summary { cursor: pointer; list-style: none; padding-block: 6px; }
+  .langs summary::-webkit-details-marker { display: none; }
+  .langs summary::after { content: " \\25BE"; }
+  .langs[open] { flex-basis: 100%; }
+  .langs[open] summary::after { content: " \\25B4"; }
+  .langs div { margin-top: 6px; line-height: 1.5; }
   .item .act { flex: none; min-width: 112px; text-align: right; padding-top: 2px; }
   .pct { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary-color); }
   .bar { height: 8px; border-radius: 4px; background: var(--divider-color); overflow: hidden; margin-top: 10px; }
@@ -1165,7 +1177,7 @@ class KiwixPanel extends HTMLElement {
       return `<div class="item">${pick}${tile(r.title, 48)}<div class="body">
           <div class="t">${esc(r.title)}</div>
           <div class="d">${esc(r.summary)}</div>
-          <div class="m">${r.language ? `<span class="badge plain">${esc(languageLabel(r.language, langName))}</span>` : ""}${fl ? `<span class="badge">${esc(fl)}</span>` : ""}${r.pictures === false && fl !== FLAVOURS.nopic ? `<span class="badge plain">No pictures</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span>${r.articles ? `<span>${r.articles.toLocaleString()} articles</span>` : ""}<span>updated ${esc(r.updated)}</span></div>
+          <div class="m">${r.language ? languageBadge(r.language, langName, this._hass?.language) : ""}${fl ? `<span class="badge">${esc(fl)}</span>` : ""}${r.pictures === false && fl !== FLAVOURS.nopic ? `<span class="badge plain">No pictures</span>` : ""}<span><b>${fmtMB(r.size_mb)}</b></span>${r.articles ? `<span>${r.articles.toLocaleString()} articles</span>` : ""}<span>updated ${esc(r.updated)}</span></div>
           ${r.have && !r.installed ? `<div class="sub">You already have “${esc(r.have.title)}”${r.have.date ? ` (${esc(r.have.date)})` : ""}${r.have.edition ? `, ${esc(r.have.edition)} edition` : ""}. This is a different date or edition of the same book.</div>` : ""}
           ${p && !r.installed ? `<div class="bar ${p.total ? "" : "wait"}" data-progress="${esc(r.file)}"><div style="width:${p.total ? Math.floor((p.bytes * 100) / p.total) : 0}%"></div></div>
             <div class="m"><span data-label>${progressText(p)}</span></div>` : ""}
