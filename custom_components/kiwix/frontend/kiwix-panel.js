@@ -111,7 +111,7 @@ const flavourOf = (file) => {
 };
 
 // Some books list every language they hold ("eng,ara,spa,..."). More than two are counted, and
-// tapping the count lists them (a phone has no hover, so a tooltip would not do).
+// a tooltip lists them: on hover, or on a tap (which focuses it) where there is no hover.
 const languageBadge = (codes, name, locale) => {
   const all = [...new Set(codes.split(",").map((c) => c.trim()).filter(Boolean))];
   if (all.length <= 2) return `<span class="badge plain">${esc(all.map(name).join(", "))}</span>`;
@@ -119,7 +119,7 @@ const languageBadge = (codes, name, locale) => {
   try { local = new Intl.DisplayNames([locale || "en"], { type: "language", fallback: "none" }); } catch { /* old browser or odd locale */ }
   const names = all.map((c) => { try { return local?.of(c) || name(c); } catch { return name(c); } });
   const list = [...new Set(names)].sort((a, b) => a.localeCompare(b, locale || "en"));
-  return `<details class="langs"><summary class="badge plain">${all.length} languages</summary><div>${esc(list.join(", "))}</div></details>`;
+  return `<span class="langs" tabindex="0"><span class="badge plain">${all.length} languages</span><span class="tip" role="tooltip">${esc(list.join(", "))}</span></span>`;
 };
 
 // The "Show" filter of Get content: all books, or only those you have, or only those you do not.
@@ -218,12 +218,16 @@ const STYLE = `
   .item .t { font-weight: 500; line-height: 1.3; }
   .item .d { font-size: 14px; margin-top: 3px; }
   .item .m { color: var(--secondary-text-color); font-size: 13px; margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; overflow-wrap: anywhere; }
-  .langs summary { cursor: pointer; list-style: none; padding-block: 6px; }
-  .langs summary::-webkit-details-marker { display: none; }
-  .langs summary::after { content: " \\25BE"; }
-  .langs[open] { flex-basis: 100%; }
-  .langs[open] summary::after { content: " \\25B4"; }
-  .langs div { margin-top: 6px; line-height: 1.5; }
+  /* the tooltip floats over the row, as wide as its text column at most, so it moves nothing and cannot spill */
+  .item .body { position: relative; }
+  .langs { cursor: help; outline: none; }
+  .langs > .badge { padding-block: 6px; }
+  .langs:focus-visible > .badge { box-shadow: 0 0 0 2px var(--primary-color); }
+  .langs .tip { display: none; position: absolute; left: 0; z-index: 5; max-width: 100%; box-sizing: border-box; padding: 8px 10px;
+                border: 1px solid var(--divider-color); border-radius: 8px; background: var(--card-background-color, #fff);
+                color: var(--primary-text-color); box-shadow: 0 4px 14px rgba(0,0,0,.35); font-size: 13px; line-height: 1.5; }
+  .langs:focus .tip { display: block; }
+  @media (hover: hover) { .langs:hover .tip { display: block; } }
   .item .act { flex: none; min-width: 112px; text-align: right; padding-top: 2px; }
   .pct { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary-color); }
   .bar { height: 8px; border-radius: 4px; background: var(--divider-color); overflow: hidden; margin-top: 10px; }
