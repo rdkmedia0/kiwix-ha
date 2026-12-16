@@ -219,13 +219,18 @@ const STYLE = `
   .item .d { font-size: 14px; margin-top: 3px; }
   .item .m { color: var(--secondary-text-color); font-size: 13px; margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; overflow-wrap: anywhere; }
   /* the tooltip floats over the row, as wide as its text column at most, so it moves nothing and cannot spill */
-  .item .body { position: relative; }
+  .item .body, .listrow, .book, .caption { position: relative; }
+  .listrow .langs .tip { left: auto; right: 0; width: max-content; max-width: min(100%, 420px); text-align: left; }
+  .book .langs .tip { left: 12px; right: 12px; max-width: none; text-align: left; }  /* the whole card: the text column is narrow */
+  .caption .langs .tip { text-align: left; }
+  .bookwrap:hover, .bookwrap:focus-within { z-index: 6; }  /* or the card below would cover the tooltip */
   .langs { cursor: help; outline: none; }
   .langs > .badge { padding-block: 6px; }
   .langs:focus-visible > .badge { box-shadow: 0 0 0 2px var(--primary-color); }
   .langs .tip { display: none; position: absolute; left: 0; z-index: 5; max-width: 100%; box-sizing: border-box; padding: 8px 10px;
                 border: 1px solid var(--divider-color); border-radius: 8px; background: var(--card-background-color, #fff);
-                color: var(--primary-text-color); box-shadow: 0 4px 14px rgba(0,0,0,.35); font-size: 13px; line-height: 1.5; }
+                color: var(--primary-text-color); box-shadow: 0 4px 14px rgba(0,0,0,.35); font-size: 13px; line-height: 1.5;
+                max-height: 35vh; overflow-y: auto; }  /* some books have dozens of languages */
   .langs:focus .tip { display: block; }
   @media (hover: hover) { .langs:hover .tip { display: block; } }
   .item .act { flex: none; min-width: 112px; text-align: right; padding-top: 2px; }
@@ -430,6 +435,11 @@ class KiwixPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    // On the shelf the languages count sits inside a book's button: tapping it shows the list, not the book.
+    this.shadowRoot.addEventListener("click", (e) => {
+      const langs = e.target.closest?.(".langs");
+      if (langs) { e.stopPropagation(); e.preventDefault(); langs.focus(); }
+    }, true);
     this._tab = "library";
     this._lib = null;
     this._catalog = null; // null = not searched yet
@@ -1740,7 +1750,7 @@ class KiwixPanel extends HTMLElement {
     const counts = (b) => `${(b.articles || b.entries).toLocaleString()} ${b.articles ? "articles" : "entries"}`;
     const meta = (b) => {
       const u = this._updates?.[b.id];
-      return `<span class="badge plain">${esc((b.language || "?").toUpperCase())}</span>
+      return `${languageBadge(b.language || "?", (c) => c.toUpperCase(), this._hass?.language)}
       <span class="badge plain">${counts(b)}</span><span class="badge plain">${fmtBytes(b.size_bytes)}</span>
       ${b.pictures === false ? `<span class="badge plain" title="This edition has no pictures">No pictures</span>` : ""}
       ${u?.status === "update" ? `<span class="badge" title="A newer version is in the Kiwix catalog">Update ${esc(u.latest)}</span>` : ""}`;
