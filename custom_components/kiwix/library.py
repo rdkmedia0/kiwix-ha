@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 import os
 import re
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, replace
 from itertools import zip_longest
 from pathlib import Path
 
@@ -36,6 +37,7 @@ class Book:
     date: str = ""
     pictures: bool | None = None  # from the _pictures:yes|no tag; None = unknown
     category: str = ""  # kind of content, as the Kiwix catalog names it (wikipedia, ted, maps...); "" = unknown
+    modified: int = 0  # the file's modification time: with path and size it says whether the file has changed
 
 
 @dataclass(frozen=True)
@@ -79,17 +81,18 @@ class ZimLibrary:
         self._archives: dict[str, Archive] = {}
         self._books: dict[str, Book] = {}
         self._documents: dict[str, list[dict[str, object]]] = {}
-        self._stamps: dict[str, tuple[str, int, int]] = {}  # book id -> (path, size, modified) when it was opened
+        self._opening = threading.Lock()
 
-    def rescan(self) -> list[Book]:
+    def rescan(self, known: list[Book] | None = None) -> list[Book]:
         """Re-read all folders. Folders that are missing are skipped, not fatal.
 
-        A file that has not changed keeps its open archive: libzim holds Python's lock while it opens one, so
-        opening the whole shelf again after every download would freeze Home Assistant for that long.
+        A file that has not changed since it was last described (here, or in `known`, saved from an earlier run)
+        is not opened: opening reads the file's index, which adds up to minutes for a large shelf on a slow
+        disk. It is opened when first needed, or by `warm`.
         """
+        before = {b.id: b for b in (known or [])} | self._books
         archives: dict[str, Archive] = {}
         books: dict[str, Book] = {}
-        stamps: dict[str, tuple[str, int, int]] = {}
         for folder in self._folders:
             root = Path(folder)
             if not root.is_dir():
@@ -100,9 +103,11 @@ class ZimLibrary:
                     continue
                 try:
                     stat = file.stat()
-                    stamp = (str(file), stat.st_size, stat.st_mtime_ns)
-                    if self._stamps.get(book_id) == stamp and book_id in self._books:
-                        books[book_id], archives[book_id], stamps[book_id] = self._books[book_id], self._archives[book_id], stamp
+                    old = before.get(book_id)
+                    if old and (old.path, old.size_bytes, old.modified) == (str(file), stat.st_size, stat.st_mtime_ns):
+                        books[book_id] = replace(old, folder=folder)
+                        if book_id in self._archives:
+                            archives[book_id] = self._archives[book_id]
                         continue
                     archive = Archive(str(file))
                     meta = {
@@ -116,6 +121,7 @@ class ZimLibrary:
                         language=meta["Language"],
                         entry_count=archive.entry_count,
                         size_bytes=stat.st_size,
+                        modified=stat.st_mtime_ns,
                         folder=folder,
                         description=meta["Description"],
                         icon=_icon(archive),
@@ -130,13 +136,34 @@ class ZimLibrary:
                         else (archive.main_entry.path if archive.has_main_entry else ""),
                     )
                     archives[book_id] = archive
-                    stamps[book_id] = stamp
                 except (OSError, RuntimeError):
                     continue  # unreadable or partial file (e.g. an unfinished download)
         # a book may have been replaced by a newer file: forget what was listed for any that changed
-        self._documents = {k: v for k, v in self._documents.items() if stamps.get(k) == self._stamps.get(k)}
-        self._archives, self._books, self._stamps = archives, books, stamps
+        self._documents = {k: v for k, v in self._documents.items() if books.get(k) == self._books.get(k)}
+        with self._opening:
+            self._archives, self._books = archives, books
         return list(books.values())
+
+    def warm(self) -> None:
+        """Open, one at a time, the books not opened yet, so that the first search does not have to."""
+        for book_id in list(self._books):
+            self._archive(book_id)
+
+    def _archive(self, book_id: str) -> Archive | None:
+        """The open archive of a book on the shelf, opening it now if need be. None if it cannot be."""
+        archive = self._archives.get(book_id)
+        if archive is not None:
+            return archive
+        with self._opening:
+            book = self._books.get(book_id)
+            if book is None:
+                return None
+            if book_id not in self._archives:
+                try:
+                    self._archives[book_id] = Archive(book.path)
+                except (OSError, RuntimeError):
+                    return None
+            return self._archives[book_id]
 
     def delete(self, book_id: str) -> str:
         """Delete a book's ZIM file and forget it. Returns the deleted path.
@@ -149,8 +176,9 @@ class ZimLibrary:
         real = os.path.realpath(book.path)
         if not any(real.startswith(os.path.realpath(f) + os.sep) for f in self._folders):
             raise PermissionError("file is outside the library folders")
-        self._archives.pop(book_id, None)  # release the open file before unlinking
-        del self._books[book_id]
+        with self._opening:
+            self._archives.pop(book_id, None)  # release the open file before unlinking
+            del self._books[book_id]
         os.remove(real)
         return book.path
 
@@ -169,8 +197,8 @@ class ZimLibrary:
         `quick` looks at page titles only, which takes milliseconds: searching inside the pages costs far
         more and grows with the size of each book. `books` limits the search to those book ids.
         """
-        ids = [book] if book else list(self._archives) if books is None else books
-        per_book = [self._search_book(i, query, limit, quick) for i in ids if i in self._archives]
+        ids = [book] if book else list(self._books) if books is None else books
+        per_book = [self._search_book(i, query, limit, quick) for i in ids if self._archive(i) is not None]
         merged = [hit for tier in zip_longest(*per_book) for hit in tier if hit is not None]
         # Interleaving alone lets whichever book is first put its best guess on top ("Napoleon hat sign" from a
         # medical book above "Napoleon"). Rank by how close the title is to what was asked; the sort is stable,
@@ -210,7 +238,7 @@ class ZimLibrary:
         than serving it in place: pages link with relative URLs such as ../Books/Cancer_care,
         and those only resolve correctly from the address the page really lives at.
         """
-        archive = self._archives.get(book)
+        archive = self._archive(book)
         if archive is None:
             return None
         if not path:
@@ -253,7 +281,7 @@ class ZimLibrary:
 
         Only small books are scanned: an encyclopedia has millions of entries and no PDFs worth listing.
         """
-        archive = self._archives.get(book)
+        archive = self._archive(book)
         if archive is None or archive.entry_count > MAX_SCAN_ENTRIES:
             return []
         if book in self._documents:
@@ -272,7 +300,7 @@ class ZimLibrary:
         return found
 
     def get_article(self, book: str, path: str) -> Article | None:
-        archive = self._archives.get(book)
+        archive = self._archive(book)
         if archive is None:
             return None
         try:

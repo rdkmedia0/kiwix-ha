@@ -502,12 +502,12 @@ class KiwixPanel extends HTMLElement {
   // While something is downloading, ask now and then as well: an event lost on the way would leave a row stuck.
   async _poll() {
     const old = this._lib;
-    if (this._polling || !old || !(Object.keys(old.downloads).length || Object.keys(old.updating || {}).length || old.pack)) return;
+    if (this._polling || !old || !(old.scanning || Object.keys(old.downloads).length || Object.keys(old.updating || {}).length || old.pack)) return;
     this._polling = true;
     try {
       const lib = await this._ws({ type: "kiwix/library" });
       if (this._lib !== old) return; // something newer arrived while we asked
-      const shape = (l) => JSON.stringify([Object.keys(l.downloads).sort(), Object.keys(l.updating || {}), l.pack?.current || "",
+      const shape = (l) => JSON.stringify([!!l.scanning, Object.keys(l.downloads).sort(), Object.keys(l.updating || {}), l.pack?.current || "",
         l.books.map((b) => b.id), Object.keys(l.failed || {}), Object.values(l.downloads).map((d) => d.phase || "")]);
       if (shape(lib) === shape(old)) {
         this._lib.downloads = lib.downloads;
@@ -1708,6 +1708,10 @@ class KiwixPanel extends HTMLElement {
     this._updateProgress();
     const el = this._view().querySelector("#shelf");
     if (!lib) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+    if (lib.scanning) {
+      el.innerHTML = `<div class="card empty" style="margin-top:20px">Reading your books from the disk…<br>A large library on a slow disk can take a few minutes after a restart. Home Assistant carries on meanwhile.</div>`;
+      return;
+    }
     if (!lib.books.length) {
       el.innerHTML = `<div class="card empty" style="margin-top:20px">Your library is empty.<br>Open <b>Get content</b> to download a book, then read it here.</div>`;
       return;

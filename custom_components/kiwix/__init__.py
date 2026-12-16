@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import ai, manager, pack_manager, updates, voice
@@ -117,11 +120,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: KiwixConfigEntry) -> boo
     if default_source() in sources:
         await hass.async_add_executor_job(ensure_default_source)
     backend = LibzimBackend(hass, sources)
-    books = await backend.async_rescan()
-    _LOGGER.info("Kiwix loaded with %d book(s)", len(books))
     queue = DownloadQueue(hass)
     await queue.async_load()
     entry.runtime_data = KiwixData(backend, sources, queue=queue)
+
+    async def close(_event: Event | None = None) -> None:
+        await backend.async_close()
+
+    entry.async_on_unload(close)
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, close))
+    # reading a large shelf from a slow disk takes minutes: Home Assistant must not wait for it
+    entry.async_create_background_task(hass, _first_scan(backend), "kiwix first scan")
+
+    @callback
+    def warm(_hass: HomeAssistant) -> None:
+        # only once Home Assistant is up: opening books competes with its own start for the disk
+        entry.async_create_background_task(hass, backend.async_warm(), "kiwix open books")
+
+    entry.async_on_unload(async_at_started(hass, warm))
     voice_on = entry.options.get(CONF_VOICE, True)
     hass.data["kiwix_voice_enabled"] = voice_on
     if voice_on:
@@ -134,6 +150,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: KiwixConfigEntry) -> boo
     entry.async_create_background_task(hass, pack_manager.resume_pack(hass, entry), "kiwix pack resume")
     entry.async_create_background_task(hass, voice.async_refresh_installed(hass), "kiwix refresh blueprints")
     return True
+
+
+async def _first_scan(backend: LibzimBackend) -> None:
+    started = time.monotonic()
+    books = await backend.async_rescan()
+    _LOGGER.info("Kiwix loaded %d book(s) in %.1f s", len(books), time.monotonic() - started)
 
 
 async def _reload_on_options(hass: HomeAssistant, entry: KiwixConfigEntry) -> None:
