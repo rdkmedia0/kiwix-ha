@@ -6,6 +6,7 @@ import base64
 import os
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import zip_longest
 from pathlib import Path
@@ -83,61 +84,67 @@ class ZimLibrary:
         self._documents: dict[str, list[dict[str, object]]] = {}
         self._opening = threading.Lock()
 
-    def rescan(self, known: list[Book] | None = None) -> list[Book]:
+    def rescan(
+        self, known: list[Book] | None = None, progress: Callable[[int, int, Book | None], None] | None = None
+    ) -> list[Book]:
         """Re-read all folders. Folders that are missing are skipped, not fatal.
 
         A file that has not changed since it was last described (here, or in `known`, saved from an earlier run)
         is not opened: opening reads the file's index, which adds up to minutes for a large shelf on a slow
         disk. It is opened when first needed, or by `warm`.
+
+        `progress(done, total, book)` is called after each file, with no book for one that could not be read.
         """
         before = {b.id: b for b in (known or [])} | self._books
         archives: dict[str, Archive] = {}
         books: dict[str, Book] = {}
+        files: dict[str, tuple[str, Path]] = {}  # book id -> (library folder, file); the first one found wins
         for folder in self._folders:
             root = Path(folder)
-            if not root.is_dir():
-                continue
-            for file in sorted(root.rglob("*.zim")):
-                book_id = file.stem
-                if book_id in books:
+            if root.is_dir():
+                for file in sorted(root.rglob("*.zim")):
+                    files.setdefault(file.stem, (folder, file))
+        for done, (book_id, (folder, file)) in enumerate(files.items(), 1):
+            try:
+                stat = file.stat()
+                old = before.get(book_id)
+                if old and (old.path, old.size_bytes, old.modified) == (str(file), stat.st_size, stat.st_mtime_ns):
+                    books[book_id] = replace(old, folder=folder)
+                    if book_id in self._archives:
+                        archives[book_id] = self._archives[book_id]
                     continue
-                try:
-                    stat = file.stat()
-                    old = before.get(book_id)
-                    if old and (old.path, old.size_bytes, old.modified) == (str(file), stat.st_size, stat.st_mtime_ns):
-                        books[book_id] = replace(old, folder=folder)
-                        if book_id in self._archives:
-                            archives[book_id] = self._archives[book_id]
-                        continue
-                    archive = Archive(str(file))
-                    meta = {
-                        k: _meta(archive, k)
-                        for k in ("Title", "Language", "Description", "Counter", "Name", "Flavour", "Date", "Tags")
-                    }
-                    books[book_id] = Book(
-                        id=book_id,
-                        path=str(file),
-                        title=meta["Title"] or book_id,
-                        language=meta["Language"],
-                        entry_count=archive.entry_count,
-                        size_bytes=stat.st_size,
-                        modified=stat.st_mtime_ns,
-                        folder=folder,
-                        description=meta["Description"],
-                        icon=_icon(archive),
-                        articles=_articles(meta["Counter"]),
-                        name=meta["Name"],
-                        flavour=meta["Flavour"],
-                        date=meta["Date"],
-                        pictures=_pictures(meta["Tags"]),
-                        category=_category(meta["Tags"], meta["Name"] or book_id),
-                        main_path=archive.main_entry.get_redirect_entry().path
-                        if archive.has_main_entry and archive.main_entry.is_redirect
-                        else (archive.main_entry.path if archive.has_main_entry else ""),
-                    )
-                    archives[book_id] = archive
-                except (OSError, RuntimeError):
-                    continue  # unreadable or partial file (e.g. an unfinished download)
+                archive = Archive(str(file))
+                meta = {
+                    k: _meta(archive, k)
+                    for k in ("Title", "Language", "Description", "Counter", "Name", "Flavour", "Date", "Tags")
+                }
+                books[book_id] = Book(
+                    id=book_id,
+                    path=str(file),
+                    title=meta["Title"] or book_id,
+                    language=meta["Language"],
+                    entry_count=archive.entry_count,
+                    size_bytes=stat.st_size,
+                    modified=stat.st_mtime_ns,
+                    folder=folder,
+                    description=meta["Description"],
+                    icon=_icon(archive),
+                    articles=_articles(meta["Counter"]),
+                    name=meta["Name"],
+                    flavour=meta["Flavour"],
+                    date=meta["Date"],
+                    pictures=_pictures(meta["Tags"]),
+                    category=_category(meta["Tags"], meta["Name"] or book_id),
+                    main_path=archive.main_entry.get_redirect_entry().path
+                    if archive.has_main_entry and archive.main_entry.is_redirect
+                    else (archive.main_entry.path if archive.has_main_entry else ""),
+                )
+                archives[book_id] = archive
+            except (OSError, RuntimeError):
+                continue  # unreadable or partial file (e.g. an unfinished download)
+            finally:
+                if progress:
+                    progress(done, len(files), books.get(book_id))
         # a book may have been replaced by a newer file: forget what was listed for any that changed
         self._documents = {k: v for k, v in self._documents.items() if books.get(k) == self._books.get(k)}
         with self._opening:

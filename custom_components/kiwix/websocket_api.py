@@ -47,11 +47,14 @@ def _run(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: d
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): "kiwix/library"})
+@websocket_api.websocket_command(
+    # while the books are first being read: how many of those found so far the panel already has
+    {vol.Required("type"): "kiwix/library", vol.Optional("loaded", default=0): vol.All(int, vol.Range(min=0))}
+)
 @callback
 def ws_library(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Installed books, library folders with free space, and running downloads."""
-    _run(hass, connection, msg, manager.snapshot(hass))
+    _run(hass, connection, msg, manager.snapshot(hass, msg["loaded"]))
 
 
 @websocket_api.require_admin

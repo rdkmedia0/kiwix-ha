@@ -238,6 +238,11 @@ const STYLE = `
   .bar { height: 8px; border-radius: 4px; background: var(--divider-color); overflow: hidden; margin-top: 10px; }
   .bar > div { height: 100%; border-radius: 4px; background: var(--primary-color); transition: width .4s ease; }
   .bar.wait > div { width: 35% !important; animation: slide 1.1s ease-in-out infinite alternate; }
+  .book.arriving { cursor: default; animation: arrive .35s ease-out; }
+  .book.arriving:hover { transform: none; border-color: var(--divider-color); box-shadow: none; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { .book.arriving { animation: none; } }
+  .scanning .shelfbar, .scanning #sbar { display: none; }
   @keyframes slide { from { margin-left: 0 } to { margin-left: 65% } }
   .empty { color: var(--secondary-text-color); text-align: center; padding: 28px 12px; line-height: 1.5; }
   .empty b { color: var(--primary-text-color); }
@@ -480,6 +485,7 @@ class KiwixPanel extends HTMLElement {
     this._unsubs.forEach((u) => u());
     this._unsubs = [];
     clearInterval(this._pollTimer);
+    clearTimeout(this._scanTimer);
     this._hass?.connection.removeEventListener?.("ready", this._onReady);
     this._started = false;
   }
@@ -505,9 +511,9 @@ class KiwixPanel extends HTMLElement {
     if (this._polling || !old || !(old.scanning || Object.keys(old.downloads).length || Object.keys(old.updating || {}).length || old.pack)) return;
     this._polling = true;
     try {
-      const lib = await this._ws({ type: "kiwix/library" });
+      const lib = await this._ws({ type: "kiwix/library", loaded: this._arriving?.length || 0 });
       if (this._lib !== old) return; // something newer arrived while we asked
-      const shape = (l) => JSON.stringify([!!l.scanning, Object.keys(l.downloads).sort(), Object.keys(l.updating || {}), l.pack?.current || "",
+      const shape = (l) => JSON.stringify([!!l.scanning, l.progress?.done || 0, l.progress?.total || 0, Object.keys(l.downloads).sort(), Object.keys(l.updating || {}), l.pack?.current || "",
         l.books.map((b) => b.id), Object.keys(l.failed || {}), Object.values(l.downloads).map((d) => d.phase || "")]);
       if (shape(lib) === shape(old)) {
         this._lib.downloads = lib.downloads;
@@ -515,7 +521,13 @@ class KiwixPanel extends HTMLElement {
       } else {
         this._applyLibrary(lib);
       }
-    } catch { /* offline: the "ready" event or the next tick tries again */ } finally { this._polling = false; }
+    } catch { /* offline: the "ready" event or the next tick tries again */ } finally { this._polling = false; this._watchScan(); }
+  }
+
+  // While the books are first being read, ask every second rather than wait for the next tick.
+  _watchScan() {
+    clearTimeout(this._scanTimer);
+    if (this._lib?.scanning && this.isConnected) this._scanTimer = setTimeout(() => this._poll(), 1000);
   }
 
   _build() {
@@ -558,6 +570,9 @@ class KiwixPanel extends HTMLElement {
 
   _applyLibrary(lib) {
     this._lib = lib;
+    // the books found so far by the first scan: each answer brings only the ones we have not been sent
+    this._arriving = lib.progress ? [...(this._arriving || []).slice(0, lib.progress.from), ...lib.progress.books] : null;
+    this._watchScan();
     const files = new Set(lib.books.map((b) => b.file));
     this._catalog?.results.forEach((r) => { if (files.has(r.file)) r.installed = true; });
     // A book that was deleted or replaced by an update cannot stay open.
@@ -1708,10 +1723,8 @@ class KiwixPanel extends HTMLElement {
     this._updateProgress();
     const el = this._view().querySelector("#shelf");
     if (!lib) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
-    if (lib.scanning) {
-      el.innerHTML = `<div class="card empty" style="margin-top:20px">Reading your books from the disk…<br>A large library on a slow disk can take a few minutes after a restart. Home Assistant carries on meanwhile.</div>`;
-      return;
-    }
+    this._view().classList.toggle("scanning", !!lib.scanning); // nothing to search until the books are in
+    if (lib.scanning) { this._renderArriving(el); return; }
     if (!lib.books.length) {
       el.innerHTML = `<div class="card empty" style="margin-top:20px">Your library is empty.<br>Open <b>Get content</b> to download a book, then read it here.</div>`;
       return;
@@ -1721,6 +1734,28 @@ class KiwixPanel extends HTMLElement {
     this._renderSearchBar();
     if (this._listing()) { this._renderHits(); return; }
     this._renderBooks(el, this._ofType());
+  }
+
+  // The first scan: a bar, and each book as it is read. They cannot be opened until all are in.
+  _renderArriving(el) {
+    const { done = 0, total = 0 } = this._lib.progress || {};
+    const books = this._arriving || [];
+    if (!el.querySelector("#arriving")) {
+      el.innerHTML = `<div class="card" style="margin-top:20px" role="status">
+          <div id="arriving-text"></div><div class="bar" id="arriving-bar" role="progressbar" aria-label="Books read" aria-valuemin="0"><div style="width:0"></div></div>
+          <div class="sub" style="margin-top:8px">A large library on a slow disk can take a few minutes. Home Assistant carries on meanwhile.</div>
+        </div><div class="grid" id="arriving" style="margin-top:14px"></div>`;
+    }
+    el.querySelector("#arriving-text").textContent = total ? `Reading your books… ${done} of ${total}` : "Looking for your books…";
+    const bar = el.querySelector("#arriving-bar");
+    bar.classList.toggle("wait", !done);
+    bar.setAttribute("aria-valuemax", total);
+    bar.setAttribute("aria-valuenow", done);
+    bar.firstElementChild.style.width = total ? `${Math.floor((done * 100) / total)}%` : "0";
+    const grid = el.querySelector("#arriving");
+    // only the new ones are added, so that only they fade in
+    grid.insertAdjacentHTML("beforeend", books.slice(grid.children.length).map((b) =>
+      `<div class="book arriving">${bookIcon(b, 56)}<div class="body"><div class="t">${esc(b.title)}</div></div></div>`).join(""));
   }
 
   _ofType() { return this._lib.books.filter((b) => !this._type || typeOf(b) === this._type); }

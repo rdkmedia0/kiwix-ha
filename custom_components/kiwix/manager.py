@@ -359,11 +359,17 @@ def _disk_free(folder: str) -> int | None:
         return None
 
 
-async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
+def _progress(backend: KiwixBackend, loaded_from: int) -> dict[str, Any]:
+    """The first scan so far: a count, and enough of each newly found book to show it arriving."""
+    step = backend.progress(loaded_from)
+    return step | {"books": [{"id": b.id, "title": b.title, "icon": b.icon} for b in step["books"]]}
+
+
+async def snapshot(hass: HomeAssistant, loaded_from: int = 0) -> dict[str, Any]:
     """Everything the Library tab shows."""
     data = get_entry(hass).runtime_data
     # a small shelf is read in moments; while a large one is still being read, say so instead of waiting
-    await data.backend.async_wait_scanned(2)
+    await data.backend.async_wait_scanned(1)
     scanning = data.backend.scanning
     books = [] if scanning else await data.backend.async_list_books()
     sources = [
@@ -373,6 +379,7 @@ async def snapshot(hass: HomeAssistant) -> dict[str, Any]:
     return {
         "sources": sources,
         "scanning": scanning,
+        "progress": _progress(data.backend, loaded_from) if scanning else None,
         "books": [
             {
                 "id": b.id,

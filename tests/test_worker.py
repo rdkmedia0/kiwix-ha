@@ -86,6 +86,28 @@ async def test_unchanged_books_are_listed_from_saved_details(hass: HomeAssistant
         await second.async_close()
 
 
+async def test_the_first_scan_reports_each_book(hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _make_zim(tmp_path, "planets", {"Mercury": MERCURY})
+    _make_zim(tmp_path, "moons", {"Mercury": MERCURY})
+    (tmp_path / "broken.zim").write_bytes(b"not a zim")
+    backend = LibzimBackend(hass, [str(tmp_path)])
+    seen: list[tuple] = []
+    real = list.append
+
+    class Watched(list):
+        def append(self, book):
+            seen.append((backend._done, backend._total, book.id))
+            real(self, book)
+
+    backend._loaded = Watched()
+    try:
+        await backend.async_rescan()
+    finally:
+        await backend.async_close()
+    assert seen == [(2, 3, "moons"), (3, 3, "planets")]  # the unreadable file counts, but is not a book
+    assert backend.progress()["books"] == [] and backend.progress(7)["from"] == 0
+
+
 def test_a_reply_cannot_run_code() -> None:
     hostile = b"cos\nsystem\n(S'echo no'\ntR."
     with pytest.raises(pickle.UnpicklingError):

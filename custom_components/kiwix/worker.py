@@ -5,7 +5,8 @@ process that stops everything else (the frontend, other integrations) for as lon
 an executor thread. Here it only stops this process.
 
 Run as a script by `backend.py`, never imported by Home Assistant. Messages both ways are a 4-byte length and a
-pickle: requests are (number, method, arguments), replies (number, succeeded, result or exception).
+pickle: requests are (number, method, arguments), replies (number, succeeded, result or exception). A scan also
+sends (number, None, (files done, files in all, the book just read or None)) as it goes.
 """
 
 from __future__ import annotations
@@ -56,7 +57,14 @@ def main(module_name: str, folders: list[str]) -> None:
     library = _load_library(module_name).ZimLibrary(folders)
     lock = threading.Lock()
 
+    def send(data: bytes) -> None:
+        with lock:
+            replies.write(HEADER.pack(len(data)) + data)
+            replies.flush()
+
     def answer(number: int, method: str, args: tuple) -> None:
+        if method == "rescan":
+            args = (*args, lambda *step: send(pickle.dumps((number, None, step))))
         try:
             if method not in METHODS:
                 raise ValueError(method)
@@ -67,9 +75,7 @@ def main(module_name: str, folders: list[str]) -> None:
             data = pickle.dumps((number, ok, result))
         except Exception:  # noqa: BLE001 - an exception that cannot travel
             data = pickle.dumps((number, False, RuntimeError(repr(result))))
-        with lock:
-            replies.write(HEADER.pack(len(data)) + data)
-            replies.flush()
+        send(data)
 
     # a long search must not make a page wait
     pool = ThreadPoolExecutor(max_workers=4)

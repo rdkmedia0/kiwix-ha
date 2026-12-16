@@ -94,11 +94,18 @@ class LibzimBackend(KiwixBackend):
         self._number = 0
         self._closed = False
         self._reader: asyncio.Task | None = None
+        self._done, self._total = 0, 0  # files looked at by the first scan
+        self._loaded: list[Book] = []  # and the books found so far
 
     @property
     def scanning(self) -> bool:
         """True until the books have been read for the first time."""
         return not self._scanned.is_set()
+
+    def progress(self, loaded_from: int = 0) -> dict[str, Any]:
+        """How far the first scan is, and the books it has found from number `loaded_from` on."""
+        start = min(loaded_from, len(self._loaded))
+        return {"done": self._done, "total": self._total, "from": start, "books": self._loaded[start:]}
 
     async def async_wait_scanned(self, timeout: float | None = None) -> None:
         try:
@@ -121,6 +128,7 @@ class LibzimBackend(KiwixBackend):
                 return list(self._books)
         finally:
             self._scanned.set()
+            self._loaded = []  # the shelf has them all now
 
     async def async_warm(self) -> None:
         """Open the books that were listed from their saved details."""
@@ -234,6 +242,12 @@ class LibzimBackend(KiwixBackend):
             while True:
                 size = HEADER.unpack(await process.stdout.readexactly(HEADER.size))[0]
                 number, ok, result = _Reply(io.BytesIO(await process.stdout.readexactly(size))).load()
+                if ok is None:  # a step of a scan
+                    if not self._scanned.is_set():
+                        self._done, self._total, book = result
+                        if book is not None:
+                            self._loaded.append(book)
+                    continue
                 future = self._waiting.get(number)
                 if future is None or future.done():
                     continue
